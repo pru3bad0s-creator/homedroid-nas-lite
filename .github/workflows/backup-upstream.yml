@@ -1,0 +1,23 @@
+name: Backup upstream HomeDroid
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/backup-upstream.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror upstream repository into this backup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --mirror https://github.com/sudiptacmd/homedroid.git upstream.git
+          git -C upstream.git remote set-url --push origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C upstream.git push --mirror
