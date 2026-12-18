@@ -6188,7 +6188,7 @@ function setSeg(b) { $$('button', b.parentElement).forEach(x => x.setAttribute('
 async function renderSsh() {
   const [keys, sessions, history, credentials] = await Promise.all([api('ssh/keys'), api('ssh/sessions'), api('ssh/history'), api('ssh/credentials')]);
   $('#sshCredentialStatus').textContent = credentials.configured ? 'Password login enabled for ' + credentials.username + '.' : 'Password login is disabled; public keys remain available.';
-  $('#sshCredentialForm').elements.username.value = credentials.username || '';
+  const sshUserInput = $('#sshCredentialForm')?.elements?.username; if (sshUserInput) sshUserInput.value = credentials.username || '';
   $('#sshCmd').textContent = `ssh -p ${sshPort()} ${hostFor()}`;
   setHTML($('#keyList'), keys.map(k => `<div class="item">
       <span class="ficon">${icon('key')}</span>
