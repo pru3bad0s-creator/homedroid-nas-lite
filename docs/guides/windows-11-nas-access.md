@@ -1,90 +1,57 @@
 # Windows 11 access to HomeDroid NAS Lite
 
-## Important: SMB discovery is not available in the no-root build
+## SMB option without root: anSMBserver companion
 
-Windows file sharing (SMB) uses TCP 445. HomeDroid runs as an ordinary Android application UID. On standard Android kernels, an unprivileged app cannot bind ports below 1024 unless the OS grants `CAP_NET_BIND_SERVICE` or a privileged system service forwards the port. The APK cannot grant itself that capability, and Alpine/proot does not change the Android host network privileges.
+The best of the two evaluated projects for a no-root Android SMB 2/3 server is [anSMBserver](https://github.com/mycccc/anSMBserver). It is a separate Android application, not code embedded into HomeDroid. This release package therefore provides two APKs: HomeDroid NAS Lite and the anSMBserver companion.
 
-Consequently, running Samba inside Alpine on TCP 1445 (or another high port) is **not** equivalent to a Windows SMB share: Windows Explorer's native `\\host\share` client connects to TCP 445 and does not let the user specify an alternate SMB port. HomeDroid must not report SMB as running or advertise an SMB share until a real TCP 445 service is available and tested from Windows.
+- SMB dialect: up to SMB 3.0.
+- Android: API 23+; ARM64 and x86_64.
+- Root: not required.
+- Default port: TCP 4450 (unprivileged).
+- Authentication: username/password; change the default credentials immediately.
+- Default share: `Internal`, rooted at `/storage/emulated/0/`.
+- Important: upstream 1.0 documents that reading file contents back from the share was not verified; writing and directory enumeration were verified. It also has no USB-volume picker/multiple-share UI and no network discovery/broadcast.
 
-This is a platform limitation, not a missing Samba package. Do not enable root, change Android kernel settings, or silently expose an insecure guest share as a workaround.
+### Windows 11 limitation
 
-## Supported no-root alternative: map the existing SFTP service as a Windows drive
+Windows Explorer's built-in SMB client uses TCP 445 and does not provide a setting for an alternate SMB port. Therefore `\\IP\Internal` will not connect directly to an SMB server listening on 4450, and the device will not automatically appear under Windows Network. anSMBserver is useful with an SMB client that explicitly supports custom ports, but it does not by itself meet the exact Windows Explorer discovery objective.
 
-HomeDroid already includes an SSH/SFTP server on TCP 8022 with public-key authentication. Windows can mount that SFTP filesystem as a drive using the open-source WinFsp + SSHFS-Win client. This is a mapped filesystem in **This PC**, not native SMB discovery in the Windows **Network** browser.
+Do not install SimbaDroid for this no-root use case: its upstream project requires root for full functionality, is limited to SMB1, and documents unauthenticated shares. SMB1 is unsuitable for a modern Windows 11 file-sharing setup.
 
-### 1. Prepare HomeDroid
+### Install and test anSMBserver
 
-1. Start HomeDroid Server.
-2. Ensure SSH/SFTP is enabled and listening on TCP 8022.
-3. Add the Windows PC's public SSH key in HomeDroid's SSH authorized-keys settings.
-4. On the Mi Box, select the USB volume for NAS storage and grant the Android storage permission requested by HomeDroid.
-5. Confirm the NAS directory exists and is writable. The USB volume path is usually `/storage/<VOLUME-UUID>/HOMEDROID_NAS`; the UUID is device-specific. Do not assume the internal-storage path is the USB path.
+1. Install `anSMBserver-1.0-release.apk` from the companion APK in this build.
+2. Open it on the Mi Box and grant its requested all-files storage permission.
+3. Change the default username/password before starting the server.
+4. Start the server and note its LAN IP and TCP port (default 4450).
+5. Confirm that the client is on the same LAN.
+6. Use a Windows SMB client that explicitly supports a custom TCP port, and connect to the displayed SMB address.
+7. Test listing, creating, writing, reading, renaming and deleting disposable files. Upstream 1.0 did not verify read-back of file contents, so treat this as an explicit device/client acceptance test.
+8. Confirm which storage root is exposed. Upstream 1.0 defaults to internal shared storage; do not assume the USB disk is shared. If the app cannot select the USB volume, this companion build does not expose the NAS USB directory through SMB.
 
-### 2. Install the Windows client
+### HomeDroid services remain available
 
-Install WinFsp and SSHFS-Win. The SSHFS-Win project documents installation and mapping from File Explorer. With WinGet:
+HomeDroid continues to provide SSH/SFTP on TCP 8022, aria2 RPC on TCP 6800 and its web panel. These are separate services and do not make SMB appear in Windows Network.
 
-```powershell
-winget install SSHFS-Win.SSHFS-Win
-```
+## SimbaDroid evaluation
 
-If WinFsp is not installed by the package, install the latest WinFsp release separately.
+[SimbaDroid](https://github.com/buttercookie42/SimbaDroid) is not selected: upstream states it needs root for full port-445 functionality, uses SMB1 only, and exposes shares without authentication/configurable credentials. It is not an appropriate fit for this no-root Windows 11 target.
 
-### 3. Configure the SSH key
+## Supported HomeDroid no-root file access: SFTP mapped drive
 
-SSHFS-Win uses the Windows OpenSSH key configuration. If the key is not the default key, add a host entry to `%USERPROFILE%\.ssh\config`:
+HomeDroid includes SSH/SFTP on TCP 8022. Windows can map it as a drive using WinFsp + SSHFS-Win. This is a mapped filesystem in This PC, not native SMB discovery in the Windows Network browser.
 
-```sshconfig
-Host homedroid-nas
-    HostName <IP_DE_LA_MI_BOX>
-    User <USUARIO_SSH>
-    Port 8022
-    IdentityFile ~/.ssh/id_ed25519
-    IdentitiesOnly yes
-```
+1. Start HomeDroid Server and enable SSH/SFTP on TCP 8022.
+2. Add the Windows PC's public SSH key in HomeDroid.
+3. Select the USB volume for NAS storage and grant Android storage access.
+4. Inspect `/storage` over SSH to identify the USB volume UUID and verify `HOMEDROID_NAS` exists.
+5. Install WinFsp and SSHFS-Win on Windows 11.
+6. Map the SFTP path using the SSH host, username, port 8022 and key.
+7. Test create/read/edit/rename/delete and compare a copied file's checksum.
+8. Repeat after restarting HomeDroid and reconnecting the USB disk.
 
-Use the actual SSH username shown by the successful SSH session. The username in an Android shell may look like `u0_aNN`; do not copy an example value without checking the device.
+SFTP is the reliable no-root fallback if the SMB companion cannot access the external USB volume or if the Windows SMB client cannot use port 4450.
 
-### 4. Find the USB volume path
+## Acceptance criteria
 
-From Windows PowerShell, use the same SSH key to inspect the available storage volume names:
-
-```powershell
-ssh homedroid-nas "ls -la /storage"
-```
-
-Identify the USB volume UUID and verify that `HOMEDROID_NAS` is present and writable. If the Android shell cannot access that path, resolve the Android storage permission/SAF issue first; do not map a different folder and call it the USB NAS.
-
-### 5. Map the drive in Windows 11
-
-Open File Explorer > This PC > Map network drive. Choose a drive letter and enter:
-
-```text
-\\sshfs.r\\<USUARIO_SSH>@homedroid-nas\\storage\\<VOLUME-UUID>\\HOMEDROID_NAS
-```
-
-The `sshfs.r` prefix maps an absolute path on the SSHFS host. The host alias uses the SSH config above, including port 8022 and the selected key. Save the connection if Windows offers that option.
-
-The mapped drive appears in **This PC** as a network drive. It does **not** create an SMB share and does not guarantee automatic appearance under the **Network** discovery section.
-
-### 6. Validate before relying on it
-
-- Create a test folder and text file from Windows.
-- Read and edit the file from Windows.
-- Confirm the same file is visible in HomeDroid's file manager.
-- Rename and delete the test file.
-- Copy a multi-megabyte file and compare its size/checksum on both sides.
-- Repeat after stopping and restarting the HomeDroid server.
-- Repeat after safely ejecting and reconnecting the USB disk.
-- Test with a second LAN client if simultaneous access is required.
-
-Do not store important data on the USB disk until write access and persistence have been verified on the actual Mi Box.
-
-## What is required for true SMB in Windows Network
-
-One of these must be available:
-
-1. A rooted/custom Android system or OEM service that grants a narrowly scoped privileged listener/forwarder for TCP 445; or
-2. A separate LAN device (router, NAS, mini-PC) that provides SMB and mounts/synchronizes the HomeDroid storage through a supported protocol.
-
-Without one of these, a no-root APK cannot honestly provide native Windows SMB discovery. WebDAV is not a drop-in replacement for modern Windows SMB discovery and should only be considered as a separately tested mapped-location option.
+Do not claim that the Mi Box is visible as a native Windows SMB device until the actual Windows 11 client has connected successfully and completed read/write tests. anSMBserver on port 4450 is a useful no-root SMB experiment, but is not equivalent to a TCP 445 share or Windows Network discovery.
