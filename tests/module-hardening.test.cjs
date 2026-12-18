@@ -179,3 +179,21 @@ test('NAS Lite exposes only the lightweight web and read-only rsync services on 
   assert.doesNotMatch(sync.install, /^port = 873$/m);
   assert.ok(sync.size.includes('3 MB'));
 });
+
+
+test('SMB reapplies and verifies exact 0755 runtime directory permissions on every start', () => {
+  const sh = byId['samba-nas'].install;
+  const start = sh.slice(sh.indexOf("cat > /usr/local/bin/homedroid-smbd"));
+  assert.match(start, /chmod 0755 \/var\/lib\/samba-nas\/lock \/var\/lib\/samba-nas\/state \/var\/lib\/samba-nas\/cache \/var\/lib\/samba-nas\/pid/);
+  assert.match(start, /stat -c %a/);
+  assert.match(start, /\[ "$mode" = 755 \]/);
+});
+
+test('Video Player Lite uses browser-native playback without server transcoding', () => {
+  const v = byId.lighttpd;
+  assert.equal(v.port, 8088);
+  assert.match(v.name, /Video Player Lite/);
+  assert.match(v.install, /<video id="v" controls playsinline preload="metadata"><\/video>/);
+  assert.match(v.description, /no server-side transcoding/i);
+  assert.doesNotMatch(v.install, /ffmpeg|transcod/i);
+});
