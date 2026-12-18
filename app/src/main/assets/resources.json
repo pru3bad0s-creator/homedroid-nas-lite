@@ -164,5 +164,10 @@
     "ram": "25–45 MB",
     "cpu": "low",
     "note": "SMB 2/3 file sharing uses little CPU when idle; active transfers depend on USB and Wi-Fi speed. TCP 4450."
+  },
+  "chromium": {
+    "ram": "500–900 MB",
+    "cpu": "high",
+    "note": "A remote Chromium desktop. Start it only while browsing; tabs and video can use several hundred MB and keep CPU busy."
   }
 }
