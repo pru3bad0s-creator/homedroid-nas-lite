@@ -8,6 +8,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/hmac"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -25,12 +28,14 @@ import (
 	"github.com/creack/pty"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/pbkdf2"
 )
 
 var (
 	listen   = flag.String("listen", ":8022", "address to listen on")
 	hostKey  = flag.String("hostkey", "ssh_host_ed25519_key", "host key path, generated if missing")
 	authKeys = flag.String("authorized-keys", "authorized_keys", "authorized_keys path, re-read on every login")
+	passwordFile = flag.String("password-file", "", "optional username:salt:PBKDF2-SHA256 password record")
 	home     = flag.String("home", ".", "working directory for sessions")
 	shell    = flag.String("shell", "/system/bin/sh", "shell for sessions")
 	termAddr = flag.String("terminal-listen", "", "loopback address for the web terminal (token in $HOMEDROID_TERMINAL_TOKEN)")
@@ -49,7 +54,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("host key: %v", err)
 	}
-	cfg := &ssh.ServerConfig{PublicKeyCallback: checkKey, MaxAuthTries: 5, ServerVersion: "SSH-2.0-homedroid"}
+	cfg := &ssh.ServerConfig{PublicKeyCallback: checkKey, PasswordCallback: checkPassword, MaxAuthTries: 5, ServerVersion: "SSH-2.0-homedroid"}
 	cfg.AddHostKey(signer)
 
 	ln, err := net.Listen("tcp", *listen)
@@ -121,6 +126,17 @@ func checkKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error
 		data = rest
 	}
 	return nil, fmt.Errorf("key not authorized for %q", meta.User())
+}
+
+func checkPassword(meta ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+	if *passwordFile == "" { return nil, fmt.Errorf("password login is not configured") }
+	b, err := os.ReadFile(*passwordFile); if err != nil { return nil, fmt.Errorf("password login is not configured") }
+	parts := bytes.Split(bytes.TrimSpace(b), []byte(":")); if len(parts) != 3 || string(parts[0]) != meta.User() { return nil, fmt.Errorf("invalid username or password") }
+	salt, err := base64.StdEncoding.DecodeString(string(parts[1])); if err != nil || len(salt) < 16 { return nil, fmt.Errorf("invalid password record") }
+	want, err := base64.StdEncoding.DecodeString(string(parts[2])); if err != nil || len(want) != 32 { return nil, fmt.Errorf("invalid password record") }
+	got := pbkdf2.Key(password, salt, 210000, 32, sha256.New)
+	if !hmac.Equal(got, want) { return nil, fmt.Errorf("invalid username or password") }
+	return &ssh.Permissions{Extensions: map[string]string{"key": "password authentication"}}, nil
 }
 
 func serveConn(c net.Conn, cfg *ssh.ServerConfig) {
