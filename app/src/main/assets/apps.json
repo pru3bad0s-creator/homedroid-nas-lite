@@ -24,7 +24,7 @@
       "fields": {
         "secret": {
           "file": "/var/lib/aria2/aria2.conf",
-          "pattern": "^rpc-secret=(\\\\S+)$"
+          "pattern": "^rpc-secret=(\\S+)$"
         }
       },
       "text": "RPC bound to 127.0.0.1:6800. Use the download command for HTTP/HTTPS only. Secret: {secret}"
