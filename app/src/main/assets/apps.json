@@ -1414,11 +1414,11 @@
   {
     "id": "rsync",
     "name": "Rsync Read-only Share",
-    "description": "Low-memory file transfer service for backups and LAN copies. Exposes USB storage as a read-only rsync module; no web interface or write access.",
-    "port": 873,
+    "description": "Low-memory, read-only file transfer for backups and LAN copies. Exposes USB storage over rsync on unprivileged TCP 8873; no web interface or write access. Connect with rsync://DEVICE_IP:8873/media/ .",
+    "port": 8873,
     "size": "≈ 3 MB",
     "openable": false,
-    "install": "apk add --no-cache rsync\nmkdir -p /media /var/log\ncat > /etc/rsyncd.conf <<'CONF'\nuse chroot = false\nmax connections = 2\nlog file = /var/log/rsyncd.log\npid file = /run/rsyncd.pid\n[media]\npath = /media\ncomment = HomeDroid USB media (read-only)\nread only = true\nlist = true\nuid = nobody\ngid = nobody\nCONF\n",
+    "install": "apk add --no-cache rsync\nmkdir -p /media /var/log\ncat > /etc/rsyncd.conf <<'CONF'\nuse chroot = false\nport = 8873\nmax connections = 2\nlog file = /var/log/rsyncd.log\npid file = /run/rsyncd.pid\n[media]\npath = /media\ncomment = HomeDroid USB media (read-only)\nread only = true\nlist = true\nuid = nobody\ngid = nobody\nCONF\n",
     "uninstall": "apk del rsync",
     "data": [],
     "run": [
