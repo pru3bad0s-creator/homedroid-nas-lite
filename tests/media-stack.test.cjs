@@ -278,7 +278,683 @@ test('the aria2 module is configured for NAS Lite HTTP/HTTPS downloads only', ()
   assert.equal(app.openable, false, 'aria2 has no web UI of its own');
   assert.equal(app.storage.shared, 'HOMEDROID_NAS');
   assert.deepEqual(app.run, ['/usr/local/bin/homedroid-aria2']);
-  assert.match(app.install, /^dir=\\/media\\/Downloads\\/Completed$/m);
+  assert.match(app.install, new RegExp('^dir=/media/Downloads/Completed
+  assert.match(app.install, /^rpc-listen-port=6800$/m);
+  assert.match(app.install, new RegExp('^rpc-secret=\\\\$secret
+  assert.match(app.install, /^enable-dht=false$/m);
+  assert.match(app.install, /^enable-peer-exchange=false$/m);
+  assert.match(app.install, /^enable-lpd=false$/m);
+  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
+  const f = app.notice.fields.secret;
+  assert.equal(f.file, '/var/lib/aria2/aria2.conf');
+  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
+});
+
+test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
+  const none = await run(['link']);
+  assert.equal(none.code, 0, none.out);
+  assert.equal(stores.prowlarr['/indexerproxy']?.length ?? 0, 0, 'not answering: nothing to connect');
+  assert.ok(!fs.existsSync(path.join(root, 'var/lib/prowlarr/.homedroid-linked-flaresolverr')), 'and not recorded as done');
+
+  await serve(8191, req => req.url === '/health' ? [200, {status: 'ok'}] : [404, {}]);
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  const [proxy] = stores.prowlarr['/indexerproxy'];
+  assert.equal(proxy.implementation, 'FlareSolverr');
+  assert.equal(proxy.name, 'FlareSolverr');
+  assert.equal(fieldOf(proxy, 'host'), 'http://127.0.0.1:8191/');
+  assert.equal(fieldOf(proxy, 'requestTimeout'), 60, 'fields the helper does not set keep their defaults');
+  assert.equal(proxy.query, 'forceSave=true');
+  const [tag] = stores.prowlarr['/tag'];
+  assert.equal(tag.label, 'flaresolverr');
+  assert.deepEqual(proxy.tags, [tag.id], 'only indexers with the same tag go through it');
+});
+
+test('a removed FlareSolverr proxy stays removed, and an existing flaresolverr tag is reused', async () => {
+  stores.prowlarr['/indexerproxy'].length = 0;
+  await run(['link']);
+  assert.equal(stores.prowlarr['/indexerproxy'].length, 0);
+
+  fs.rmSync(path.join(root, 'var/lib/prowlarr/.homedroid-linked-flaresolverr'));
+  await run(['link']);
+  assert.equal(stores.prowlarr['/indexerproxy'].length, 1);
+  assert.equal(stores.prowlarr['/tag'].length, 1, 'the tag is not created twice');
+  assert.deepEqual(stores.prowlarr['/indexerproxy'][0].tags, [stores.prowlarr['/tag'][0].id]);
+});
+
+test('every indexer gets the flaresolverr tag once, keeping its other tags, and a removed tag stays removed', async () => {
+  const p = stores.prowlarr, tag = p['/tag'][0].id;
+  p.indexers = [{id: 1, name: 'A', tags: []}, {id: 2, name: 'B', tags: [5]}, {id: 3, name: 'C'}];
+  p.bulkCalls = 0;
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  assert.equal(p.bulkCalls, 1, 'one call for all of them');
+  assert.deepEqual({ids: p.lastBulk.ids, tags: p.lastBulk.tags, applyTags: p.lastBulk.applyTags}, {ids: [1, 2, 3], tags: [tag], applyTags: 'add'});
+  assert.deepEqual(p.indexers.map(i => i.tags), [[tag], [5, tag], [tag]], 'tags the indexer already had are kept');
+
+  await run(['link']);
+  assert.equal(p.bulkCalls, 1, 'nothing more to do on the next pass');
+
+  p.indexers[0].tags = []; // the user takes the tag off indexer 1 ...
+  p.indexers.push({id: 4, name: 'D', tags: []}); // ... and adds a new indexer
+  await run(['link']);
+  assert.equal(p.bulkCalls, 2);
+  assert.deepEqual(p.lastBulk.ids, [4], 'only the new indexer is tagged');
+  assert.deepEqual(p.indexers[0].tags, [], 'a tag the user removed is not put back');
+  assert.match(fs.readFileSync(path.join(root, 'var/lib/prowlarr/.homedroid-tagged-indexers'), 'utf8'), /^1\n2\n3\n4\n$/);
+});
+
+test('the quick tag pass tags a new indexer on its own, and Prowlarr runs it every few seconds', async () => {
+  const p = stores.prowlarr;
+  const calls = p.bulkCalls;
+  p.indexers.push({id: 9, name: 'New', tags: []});
+  const {code, out} = await run(['tag']);
+  assert.equal(code, 0, out);
+  assert.equal(p.bulkCalls, calls + 1);
+  assert.deepEqual(p.lastBulk.ids, [9]);
+  assert.deepEqual(p.indexers.at(-1).tags, [p['/tag'][0].id]);
+  assert.equal(p['/applications']?.length ?? 0, 2, 'the quick pass changes nothing else');
+  assert.match(script, /if \[ "\$app" = prowlarr \]; then \( wait_up "\$app" && while :; do tag_pass; sleep 15; done \) & fi/, 'Prowlarr starts the quick pass');
+  p.indexers.length = 0;
+});
+
+test('indexers are not tagged when the proxy is gone', async () => {
+  const p = stores.prowlarr;
+  const calls = p.bulkCalls;
+  p['/indexerproxy'].length = 0; // the user deleted the proxy
+  p.indexers.push({id: 5, name: 'E', tags: []});
+  await run(['link']);
+  assert.equal(p.bulkCalls, calls);
+  assert.deepEqual(p.indexers.at(-1).tags, []);
+  p['/indexerproxy'].push({name: 'FlareSolverr'}); // put it back for the tests that follow
+  p.indexers.length = 0;
+});
+
+test('a Seerr error is not taken for "already connected"', async () => {
+  fs.mkdirSync(path.join(root, 'var/lib/seerr'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'var/lib/seerr/settings.json'), JSON.stringify({main: {apiKey: KEYS.seerr}}));
+  seerrDown = true;
+  await run(['seerr-link'], 1500);
+  seerrDown = false;
+  assert.ok(!fs.existsSync(path.join(root, 'var/lib/seerr/.homedroid-linked-radarr')));
+  assert.equal(stores.seerr.radarr.length, 0);
+});
+
+test('Seerr gets Radarr and Sonarr with the HD-1080p profile once set up', async () => {
+  fs.mkdirSync(path.join(root, 'var/lib/seerr'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'var/lib/seerr/settings.json'), JSON.stringify({main: {apiKey: KEYS.seerr}}));
+  // seerr-link keeps running after it is done; stop it once both are added.
+  const done = run(['seerr-link'], 5000);
+  for (let i = 0; i < 100 && stores.seerr.sonarr.length === 0; i++) await new Promise(r => setTimeout(r, 100));
+  const [radarr] = stores.seerr.radarr, [sonarr] = stores.seerr.sonarr;
+  assert.equal(radarr.hostname, '127.0.0.1');
+  assert.equal(radarr.port, 7878);
+  assert.equal(radarr.apiKey, KEYS.radarr);
+  assert.equal(radarr.activeProfileId, 4);
+  assert.equal(radarr.activeProfileName, 'HD-1080p');
+  assert.equal(radarr.activeDirectory, '/media/Movies');
+  assert.equal(sonarr.port, 8989);
+  assert.equal(sonarr.activeDirectory, '/media/Shows');
+  assert.equal(sonarr.isDefault, true);
+  assert.ok(fs.existsSync(path.join(root, 'var/lib/seerr/.homedroid-linked-radarr')));
+  await done;
+});
+
+test('keys lists every API key', async () => {
+  const {out} = await run(['keys']);
+  for (const k of Object.values(KEYS)) assert.match(out, new RegExp(k));
+});
+
+test('every CPU an app is offered on has a pinned build', () => {
+  const builds = [...script.matchAll(/^ {2}(\w+)\/(\w+)\)\s+v=[\d.]+; echo "(\S+) ([0-9a-f]{64})"/gm)];
+  const arch = {arm64: 'aarch64', arm: 'armv7', amd64: 'x86_64'};
+  for (const id of ['prowlarr', 'radarr', 'sonarr']) {
+    const app = catalog.find(a => a.id === id);
+    const arches = app.arches?.length ? app.arches : Object.keys(arch);
+    for (const a of arches) assert.ok(builds.some(b => b[1] === id && b[2] === arch[a]), `${id} on ${a}`);
+    assert.deepEqual(app.run, ['/usr/local/lib/homedroid/media-stack', 'run', id]);
+    assert.equal(app.storage.shared, 'Media', `${id} shares the media library with Jellyfin and qBittorrent`);
+  }
+  for (const b of builds) assert.match(b[3], /^https:\/\/github\.com\/(Prowlarr|Radarr|Sonarr)\//);
+});
+
+test('app ports are unique and match the helper', () => {
+  const ports = catalog.map(a => a.port);
+  assert.equal(new Set(ports).size, ports.length);
+  for (const [id, port] of [['prowlarr', 9696], ['radarr', 7878], ['sonarr', 8989], ['seerr', 5055], ['aria2', 6800]]) {
+    assert.equal(catalog.find(a => a.id === id).port, port);
+  }
+});
+
+test('the Cloudflare solver is an in-app module on the port the helper connects Prowlarr to', () => {
+  assert.ok(!catalog.some(a => a.id === 'flaresolverr'), 'no second browser is installed in Alpine');
+  assert.ok(script.includes('FLARE=http://127.0.0.1:8191'));
+  const solverCore = fs.readFileSync('app/src/main/java/dev/homedroid/SolverCore.kt', 'utf8');
+  assert.match(solverCore, /const val PORT = 8191/);
+  const solver = fs.readFileSync('app/src/main/java/dev/homedroid/Solver.kt', 'utf8');
+  assert.match(solver, /bindAddress = NetworkCore\.LOOPBACK_V4\)/, 'it listens on IPv4 loopback only, where Prowlarr connects (#136)');
+  assert.match(solver, /cf-connecting-ip/, 'tunnel traffic is refused');
+  const dashboard = fs.readFileSync('app/src/main/java/dev/homedroid/Dashboard.kt', 'utf8');
+  assert.match(dashboard, /put\("id", "solver"\)/);
+  assert.match(dashboard, /if \(name == "solver"\) return Response\.json/, 'the Logs button has something to show');
+  assert.match(solver, /note\("\$\{job\.method\} \$\{hostOf\(job\.url\)\}/, 'every request is logged, not only errors');
+  assert.ok(!catalog.some(a => a.port === 8191), 'no app uses the solver port');
+});
+
+test('first login repairs an empty Forms account and preserves existing accounts and settings', async () => {
+  const config = {id: 1, username: '', authenticationMethod: 'forms', authenticationRequired: 'enabled', instanceName: 'My Radarr'};
+  stores.radarr.host = config;
+  const first = await run(['initial-login', 'radarr']);
+  assert.equal(first.code, 0, first.out);
+  const passwordFile = path.join(root, 'var/lib/radarr/.homedroid-password');
+  const password = fs.readFileSync(passwordFile, 'utf8').trim();
+  assert.match(password, /^[0-9a-f]{32}$/);
+  assert.equal(fs.statSync(passwordFile).mode & 0o777, 0o600);
+  assert.equal(first.out.includes(password), false);
+  assert.deepEqual(stores.radarr.host, {...config, username: 'homedroid', password, passwordConfirmation: password});
+  assert.equal((await run(['initial-login', 'radarr'])).code, 0);
+  assert.equal(stores.radarr.hostWrites, 1);
+  stores.radarr.host = {...config, username: 'existing-user'};
+  assert.equal((await run(['initial-login', 'radarr'])).code, 0);
+  assert.equal(stores.radarr.hostWrites, 1);
+  assert.equal(stores.radarr.host.username, 'existing-user');
+});
+
+test('an existing qBittorrent connection made without a login gets the login, once', async () => {
+  // Installs from before qBittorrent required a login have the connection with an empty username.
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    const [client] = stores[app]['/downloadclient'];
+    for (const f of client.fields) if (f.name === 'username' || f.name === 'password') f.value = '';
+  }
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    const client = stores[app]['/downloadclient'].find(c => c.name === 'qBittorrent');
+    assert.equal(fieldOf(client, 'username'), 'admin', app);
+    assert.equal(fieldOf(client, 'password'), QBT_PASSWORD, app);
+    assert.equal(client.query, 'forceSave=true');
+    assert.equal(stores[app]['/downloadclient'].filter(c => c.name === 'qBittorrent').length, 1, 'updated in place, not added again');
+  }
+  // A connection the user has set up with their own username is not touched.
+  const [client] = stores.radarr['/downloadclient'];
+  client.fields.find(f => f.name === 'username').value = 'mine';
+  client.fields.find(f => f.name === 'password').value = 'theirs';
+  await run(['link']);
+  assert.equal(fieldOf(stores.radarr['/downloadclient'][0], 'username'), 'mine');
+  assert.equal(fieldOf(stores.radarr['/downloadclient'][0], 'password'), 'theirs');
+});
+
+test('the helper only ever logs in with the stored qBittorrent password, and never when there is none', async () => {
+  assert.ok(qbtLogins.length > 0);
+  for (const l of qbtLogins) assert.deepEqual(l, {username: 'admin', password: QBT_PASSWORD}, 'no failed attempts that count toward a ban');
+  const file = path.join(root, 'var/lib/qbittorrent/.homedroid-webui');
+  fs.rmSync(file);
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    stores[app]['/downloadclient'].length = 0;
+    fs.rmSync(path.join(root, 'var/lib', app, '.homedroid-linked-qbittorrent'));
+  }
+  const seen = qbtLogins.length;
+  await run(['link']);
+  assert.equal(qbtLogins.length, seen, 'no password file, no login attempt');
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) assert.equal(stores[app]['/downloadclient'].length, 0, 'qBittorrent is not connected without its login');
+  fs.writeFileSync(file, QBT_PASSWORD);
+});
+
+test('media-stack never relies on qBittorrent skipping the login', () => {
+  assert.doesNotMatch(script, /api\/v2\/app\/version/);
+  assert.doesNotMatch(script, /\\"username\\":\\"\\"/);
+});
+, 'm'));
+  assert.match(app.install, /^rpc-listen-port=6800$/m);
+  assert.match(app.install, /^rpc-secret=\\$secret$/m);
+  assert.match(app.install, /^enable-dht=false$/m);
+  assert.match(app.install, /^enable-peer-exchange=false$/m);
+  assert.match(app.install, /^enable-lpd=false$/m);
+  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
+  const f = app.notice.fields.secret;
+  assert.equal(f.file, '/var/lib/aria2/aria2.conf');
+  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
+});
+
+test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
+  const none = await run(['link']);
+  assert.equal(none.code, 0, none.out);
+  assert.equal(stores.prowlarr['/indexerproxy']?.length ?? 0, 0, 'not answering: nothing to connect');
+  assert.ok(!fs.existsSync(path.join(root, 'var/lib/prowlarr/.homedroid-linked-flaresolverr')), 'and not recorded as done');
+
+  await serve(8191, req => req.url === '/health' ? [200, {status: 'ok'}] : [404, {}]);
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  const [proxy] = stores.prowlarr['/indexerproxy'];
+  assert.equal(proxy.implementation, 'FlareSolverr');
+  assert.equal(proxy.name, 'FlareSolverr');
+  assert.equal(fieldOf(proxy, 'host'), 'http://127.0.0.1:8191/');
+  assert.equal(fieldOf(proxy, 'requestTimeout'), 60, 'fields the helper does not set keep their defaults');
+  assert.equal(proxy.query, 'forceSave=true');
+  const [tag] = stores.prowlarr['/tag'];
+  assert.equal(tag.label, 'flaresolverr');
+  assert.deepEqual(proxy.tags, [tag.id], 'only indexers with the same tag go through it');
+});
+
+test('a removed FlareSolverr proxy stays removed, and an existing flaresolverr tag is reused', async () => {
+  stores.prowlarr['/indexerproxy'].length = 0;
+  await run(['link']);
+  assert.equal(stores.prowlarr['/indexerproxy'].length, 0);
+
+  fs.rmSync(path.join(root, 'var/lib/prowlarr/.homedroid-linked-flaresolverr'));
+  await run(['link']);
+  assert.equal(stores.prowlarr['/indexerproxy'].length, 1);
+  assert.equal(stores.prowlarr['/tag'].length, 1, 'the tag is not created twice');
+  assert.deepEqual(stores.prowlarr['/indexerproxy'][0].tags, [stores.prowlarr['/tag'][0].id]);
+});
+
+test('every indexer gets the flaresolverr tag once, keeping its other tags, and a removed tag stays removed', async () => {
+  const p = stores.prowlarr, tag = p['/tag'][0].id;
+  p.indexers = [{id: 1, name: 'A', tags: []}, {id: 2, name: 'B', tags: [5]}, {id: 3, name: 'C'}];
+  p.bulkCalls = 0;
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  assert.equal(p.bulkCalls, 1, 'one call for all of them');
+  assert.deepEqual({ids: p.lastBulk.ids, tags: p.lastBulk.tags, applyTags: p.lastBulk.applyTags}, {ids: [1, 2, 3], tags: [tag], applyTags: 'add'});
+  assert.deepEqual(p.indexers.map(i => i.tags), [[tag], [5, tag], [tag]], 'tags the indexer already had are kept');
+
+  await run(['link']);
+  assert.equal(p.bulkCalls, 1, 'nothing more to do on the next pass');
+
+  p.indexers[0].tags = []; // the user takes the tag off indexer 1 ...
+  p.indexers.push({id: 4, name: 'D', tags: []}); // ... and adds a new indexer
+  await run(['link']);
+  assert.equal(p.bulkCalls, 2);
+  assert.deepEqual(p.lastBulk.ids, [4], 'only the new indexer is tagged');
+  assert.deepEqual(p.indexers[0].tags, [], 'a tag the user removed is not put back');
+  assert.match(fs.readFileSync(path.join(root, 'var/lib/prowlarr/.homedroid-tagged-indexers'), 'utf8'), /^1\n2\n3\n4\n$/);
+});
+
+test('the quick tag pass tags a new indexer on its own, and Prowlarr runs it every few seconds', async () => {
+  const p = stores.prowlarr;
+  const calls = p.bulkCalls;
+  p.indexers.push({id: 9, name: 'New', tags: []});
+  const {code, out} = await run(['tag']);
+  assert.equal(code, 0, out);
+  assert.equal(p.bulkCalls, calls + 1);
+  assert.deepEqual(p.lastBulk.ids, [9]);
+  assert.deepEqual(p.indexers.at(-1).tags, [p['/tag'][0].id]);
+  assert.equal(p['/applications']?.length ?? 0, 2, 'the quick pass changes nothing else');
+  assert.match(script, /if \[ "\$app" = prowlarr \]; then \( wait_up "\$app" && while :; do tag_pass; sleep 15; done \) & fi/, 'Prowlarr starts the quick pass');
+  p.indexers.length = 0;
+});
+
+test('indexers are not tagged when the proxy is gone', async () => {
+  const p = stores.prowlarr;
+  const calls = p.bulkCalls;
+  p['/indexerproxy'].length = 0; // the user deleted the proxy
+  p.indexers.push({id: 5, name: 'E', tags: []});
+  await run(['link']);
+  assert.equal(p.bulkCalls, calls);
+  assert.deepEqual(p.indexers.at(-1).tags, []);
+  p['/indexerproxy'].push({name: 'FlareSolverr'}); // put it back for the tests that follow
+  p.indexers.length = 0;
+});
+
+test('a Seerr error is not taken for "already connected"', async () => {
+  fs.mkdirSync(path.join(root, 'var/lib/seerr'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'var/lib/seerr/settings.json'), JSON.stringify({main: {apiKey: KEYS.seerr}}));
+  seerrDown = true;
+  await run(['seerr-link'], 1500);
+  seerrDown = false;
+  assert.ok(!fs.existsSync(path.join(root, 'var/lib/seerr/.homedroid-linked-radarr')));
+  assert.equal(stores.seerr.radarr.length, 0);
+});
+
+test('Seerr gets Radarr and Sonarr with the HD-1080p profile once set up', async () => {
+  fs.mkdirSync(path.join(root, 'var/lib/seerr'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'var/lib/seerr/settings.json'), JSON.stringify({main: {apiKey: KEYS.seerr}}));
+  // seerr-link keeps running after it is done; stop it once both are added.
+  const done = run(['seerr-link'], 5000);
+  for (let i = 0; i < 100 && stores.seerr.sonarr.length === 0; i++) await new Promise(r => setTimeout(r, 100));
+  const [radarr] = stores.seerr.radarr, [sonarr] = stores.seerr.sonarr;
+  assert.equal(radarr.hostname, '127.0.0.1');
+  assert.equal(radarr.port, 7878);
+  assert.equal(radarr.apiKey, KEYS.radarr);
+  assert.equal(radarr.activeProfileId, 4);
+  assert.equal(radarr.activeProfileName, 'HD-1080p');
+  assert.equal(radarr.activeDirectory, '/media/Movies');
+  assert.equal(sonarr.port, 8989);
+  assert.equal(sonarr.activeDirectory, '/media/Shows');
+  assert.equal(sonarr.isDefault, true);
+  assert.ok(fs.existsSync(path.join(root, 'var/lib/seerr/.homedroid-linked-radarr')));
+  await done;
+});
+
+test('keys lists every API key', async () => {
+  const {out} = await run(['keys']);
+  for (const k of Object.values(KEYS)) assert.match(out, new RegExp(k));
+});
+
+test('every CPU an app is offered on has a pinned build', () => {
+  const builds = [...script.matchAll(/^ {2}(\w+)\/(\w+)\)\s+v=[\d.]+; echo "(\S+) ([0-9a-f]{64})"/gm)];
+  const arch = {arm64: 'aarch64', arm: 'armv7', amd64: 'x86_64'};
+  for (const id of ['prowlarr', 'radarr', 'sonarr']) {
+    const app = catalog.find(a => a.id === id);
+    const arches = app.arches?.length ? app.arches : Object.keys(arch);
+    for (const a of arches) assert.ok(builds.some(b => b[1] === id && b[2] === arch[a]), `${id} on ${a}`);
+    assert.deepEqual(app.run, ['/usr/local/lib/homedroid/media-stack', 'run', id]);
+    assert.equal(app.storage.shared, 'Media', `${id} shares the media library with Jellyfin and qBittorrent`);
+  }
+  for (const b of builds) assert.match(b[3], /^https:\/\/github\.com\/(Prowlarr|Radarr|Sonarr)\//);
+});
+
+test('app ports are unique and match the helper', () => {
+  const ports = catalog.map(a => a.port);
+  assert.equal(new Set(ports).size, ports.length);
+  for (const [id, port] of [['prowlarr', 9696], ['radarr', 7878], ['sonarr', 8989], ['seerr', 5055], ['aria2', 6800]]) {
+    assert.equal(catalog.find(a => a.id === id).port, port);
+  }
+});
+
+test('the Cloudflare solver is an in-app module on the port the helper connects Prowlarr to', () => {
+  assert.ok(!catalog.some(a => a.id === 'flaresolverr'), 'no second browser is installed in Alpine');
+  assert.ok(script.includes('FLARE=http://127.0.0.1:8191'));
+  const solverCore = fs.readFileSync('app/src/main/java/dev/homedroid/SolverCore.kt', 'utf8');
+  assert.match(solverCore, /const val PORT = 8191/);
+  const solver = fs.readFileSync('app/src/main/java/dev/homedroid/Solver.kt', 'utf8');
+  assert.match(solver, /bindAddress = NetworkCore\.LOOPBACK_V4\)/, 'it listens on IPv4 loopback only, where Prowlarr connects (#136)');
+  assert.match(solver, /cf-connecting-ip/, 'tunnel traffic is refused');
+  const dashboard = fs.readFileSync('app/src/main/java/dev/homedroid/Dashboard.kt', 'utf8');
+  assert.match(dashboard, /put\("id", "solver"\)/);
+  assert.match(dashboard, /if \(name == "solver"\) return Response\.json/, 'the Logs button has something to show');
+  assert.match(solver, /note\("\$\{job\.method\} \$\{hostOf\(job\.url\)\}/, 'every request is logged, not only errors');
+  assert.ok(!catalog.some(a => a.port === 8191), 'no app uses the solver port');
+});
+
+test('first login repairs an empty Forms account and preserves existing accounts and settings', async () => {
+  const config = {id: 1, username: '', authenticationMethod: 'forms', authenticationRequired: 'enabled', instanceName: 'My Radarr'};
+  stores.radarr.host = config;
+  const first = await run(['initial-login', 'radarr']);
+  assert.equal(first.code, 0, first.out);
+  const passwordFile = path.join(root, 'var/lib/radarr/.homedroid-password');
+  const password = fs.readFileSync(passwordFile, 'utf8').trim();
+  assert.match(password, /^[0-9a-f]{32}$/);
+  assert.equal(fs.statSync(passwordFile).mode & 0o777, 0o600);
+  assert.equal(first.out.includes(password), false);
+  assert.deepEqual(stores.radarr.host, {...config, username: 'homedroid', password, passwordConfirmation: password});
+  assert.equal((await run(['initial-login', 'radarr'])).code, 0);
+  assert.equal(stores.radarr.hostWrites, 1);
+  stores.radarr.host = {...config, username: 'existing-user'};
+  assert.equal((await run(['initial-login', 'radarr'])).code, 0);
+  assert.equal(stores.radarr.hostWrites, 1);
+  assert.equal(stores.radarr.host.username, 'existing-user');
+});
+
+test('an existing qBittorrent connection made without a login gets the login, once', async () => {
+  // Installs from before qBittorrent required a login have the connection with an empty username.
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    const [client] = stores[app]['/downloadclient'];
+    for (const f of client.fields) if (f.name === 'username' || f.name === 'password') f.value = '';
+  }
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    const client = stores[app]['/downloadclient'].find(c => c.name === 'qBittorrent');
+    assert.equal(fieldOf(client, 'username'), 'admin', app);
+    assert.equal(fieldOf(client, 'password'), QBT_PASSWORD, app);
+    assert.equal(client.query, 'forceSave=true');
+    assert.equal(stores[app]['/downloadclient'].filter(c => c.name === 'qBittorrent').length, 1, 'updated in place, not added again');
+  }
+  // A connection the user has set up with their own username is not touched.
+  const [client] = stores.radarr['/downloadclient'];
+  client.fields.find(f => f.name === 'username').value = 'mine';
+  client.fields.find(f => f.name === 'password').value = 'theirs';
+  await run(['link']);
+  assert.equal(fieldOf(stores.radarr['/downloadclient'][0], 'username'), 'mine');
+  assert.equal(fieldOf(stores.radarr['/downloadclient'][0], 'password'), 'theirs');
+});
+
+test('the helper only ever logs in with the stored qBittorrent password, and never when there is none', async () => {
+  assert.ok(qbtLogins.length > 0);
+  for (const l of qbtLogins) assert.deepEqual(l, {username: 'admin', password: QBT_PASSWORD}, 'no failed attempts that count toward a ban');
+  const file = path.join(root, 'var/lib/qbittorrent/.homedroid-webui');
+  fs.rmSync(file);
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    stores[app]['/downloadclient'].length = 0;
+    fs.rmSync(path.join(root, 'var/lib', app, '.homedroid-linked-qbittorrent'));
+  }
+  const seen = qbtLogins.length;
+  await run(['link']);
+  assert.equal(qbtLogins.length, seen, 'no password file, no login attempt');
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) assert.equal(stores[app]['/downloadclient'].length, 0, 'qBittorrent is not connected without its login');
+  fs.writeFileSync(file, QBT_PASSWORD);
+});
+
+test('media-stack never relies on qBittorrent skipping the login', () => {
+  assert.doesNotMatch(script, /api\/v2\/app\/version/);
+  assert.doesNotMatch(script, /\\"username\\":\\"\\"/);
+});
+, 'm'));
+  assert.match(app.install, /^enable-dht=false$/m);
+  assert.match(app.install, /^enable-peer-exchange=false$/m);
+  assert.match(app.install, /^enable-lpd=false$/m);
+  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
+  const f = app.notice.fields.secret;
+  assert.equal(f.file, '/var/lib/aria2/aria2.conf');
+  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
+});
+
+test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
+  const none = await run(['link']);
+  assert.equal(none.code, 0, none.out);
+  assert.equal(stores.prowlarr['/indexerproxy']?.length ?? 0, 0, 'not answering: nothing to connect');
+  assert.ok(!fs.existsSync(path.join(root, 'var/lib/prowlarr/.homedroid-linked-flaresolverr')), 'and not recorded as done');
+
+  await serve(8191, req => req.url === '/health' ? [200, {status: 'ok'}] : [404, {}]);
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  const [proxy] = stores.prowlarr['/indexerproxy'];
+  assert.equal(proxy.implementation, 'FlareSolverr');
+  assert.equal(proxy.name, 'FlareSolverr');
+  assert.equal(fieldOf(proxy, 'host'), 'http://127.0.0.1:8191/');
+  assert.equal(fieldOf(proxy, 'requestTimeout'), 60, 'fields the helper does not set keep their defaults');
+  assert.equal(proxy.query, 'forceSave=true');
+  const [tag] = stores.prowlarr['/tag'];
+  assert.equal(tag.label, 'flaresolverr');
+  assert.deepEqual(proxy.tags, [tag.id], 'only indexers with the same tag go through it');
+});
+
+test('a removed FlareSolverr proxy stays removed, and an existing flaresolverr tag is reused', async () => {
+  stores.prowlarr['/indexerproxy'].length = 0;
+  await run(['link']);
+  assert.equal(stores.prowlarr['/indexerproxy'].length, 0);
+
+  fs.rmSync(path.join(root, 'var/lib/prowlarr/.homedroid-linked-flaresolverr'));
+  await run(['link']);
+  assert.equal(stores.prowlarr['/indexerproxy'].length, 1);
+  assert.equal(stores.prowlarr['/tag'].length, 1, 'the tag is not created twice');
+  assert.deepEqual(stores.prowlarr['/indexerproxy'][0].tags, [stores.prowlarr['/tag'][0].id]);
+});
+
+test('every indexer gets the flaresolverr tag once, keeping its other tags, and a removed tag stays removed', async () => {
+  const p = stores.prowlarr, tag = p['/tag'][0].id;
+  p.indexers = [{id: 1, name: 'A', tags: []}, {id: 2, name: 'B', tags: [5]}, {id: 3, name: 'C'}];
+  p.bulkCalls = 0;
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  assert.equal(p.bulkCalls, 1, 'one call for all of them');
+  assert.deepEqual({ids: p.lastBulk.ids, tags: p.lastBulk.tags, applyTags: p.lastBulk.applyTags}, {ids: [1, 2, 3], tags: [tag], applyTags: 'add'});
+  assert.deepEqual(p.indexers.map(i => i.tags), [[tag], [5, tag], [tag]], 'tags the indexer already had are kept');
+
+  await run(['link']);
+  assert.equal(p.bulkCalls, 1, 'nothing more to do on the next pass');
+
+  p.indexers[0].tags = []; // the user takes the tag off indexer 1 ...
+  p.indexers.push({id: 4, name: 'D', tags: []}); // ... and adds a new indexer
+  await run(['link']);
+  assert.equal(p.bulkCalls, 2);
+  assert.deepEqual(p.lastBulk.ids, [4], 'only the new indexer is tagged');
+  assert.deepEqual(p.indexers[0].tags, [], 'a tag the user removed is not put back');
+  assert.match(fs.readFileSync(path.join(root, 'var/lib/prowlarr/.homedroid-tagged-indexers'), 'utf8'), /^1\n2\n3\n4\n$/);
+});
+
+test('the quick tag pass tags a new indexer on its own, and Prowlarr runs it every few seconds', async () => {
+  const p = stores.prowlarr;
+  const calls = p.bulkCalls;
+  p.indexers.push({id: 9, name: 'New', tags: []});
+  const {code, out} = await run(['tag']);
+  assert.equal(code, 0, out);
+  assert.equal(p.bulkCalls, calls + 1);
+  assert.deepEqual(p.lastBulk.ids, [9]);
+  assert.deepEqual(p.indexers.at(-1).tags, [p['/tag'][0].id]);
+  assert.equal(p['/applications']?.length ?? 0, 2, 'the quick pass changes nothing else');
+  assert.match(script, /if \[ "\$app" = prowlarr \]; then \( wait_up "\$app" && while :; do tag_pass; sleep 15; done \) & fi/, 'Prowlarr starts the quick pass');
+  p.indexers.length = 0;
+});
+
+test('indexers are not tagged when the proxy is gone', async () => {
+  const p = stores.prowlarr;
+  const calls = p.bulkCalls;
+  p['/indexerproxy'].length = 0; // the user deleted the proxy
+  p.indexers.push({id: 5, name: 'E', tags: []});
+  await run(['link']);
+  assert.equal(p.bulkCalls, calls);
+  assert.deepEqual(p.indexers.at(-1).tags, []);
+  p['/indexerproxy'].push({name: 'FlareSolverr'}); // put it back for the tests that follow
+  p.indexers.length = 0;
+});
+
+test('a Seerr error is not taken for "already connected"', async () => {
+  fs.mkdirSync(path.join(root, 'var/lib/seerr'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'var/lib/seerr/settings.json'), JSON.stringify({main: {apiKey: KEYS.seerr}}));
+  seerrDown = true;
+  await run(['seerr-link'], 1500);
+  seerrDown = false;
+  assert.ok(!fs.existsSync(path.join(root, 'var/lib/seerr/.homedroid-linked-radarr')));
+  assert.equal(stores.seerr.radarr.length, 0);
+});
+
+test('Seerr gets Radarr and Sonarr with the HD-1080p profile once set up', async () => {
+  fs.mkdirSync(path.join(root, 'var/lib/seerr'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'var/lib/seerr/settings.json'), JSON.stringify({main: {apiKey: KEYS.seerr}}));
+  // seerr-link keeps running after it is done; stop it once both are added.
+  const done = run(['seerr-link'], 5000);
+  for (let i = 0; i < 100 && stores.seerr.sonarr.length === 0; i++) await new Promise(r => setTimeout(r, 100));
+  const [radarr] = stores.seerr.radarr, [sonarr] = stores.seerr.sonarr;
+  assert.equal(radarr.hostname, '127.0.0.1');
+  assert.equal(radarr.port, 7878);
+  assert.equal(radarr.apiKey, KEYS.radarr);
+  assert.equal(radarr.activeProfileId, 4);
+  assert.equal(radarr.activeProfileName, 'HD-1080p');
+  assert.equal(radarr.activeDirectory, '/media/Movies');
+  assert.equal(sonarr.port, 8989);
+  assert.equal(sonarr.activeDirectory, '/media/Shows');
+  assert.equal(sonarr.isDefault, true);
+  assert.ok(fs.existsSync(path.join(root, 'var/lib/seerr/.homedroid-linked-radarr')));
+  await done;
+});
+
+test('keys lists every API key', async () => {
+  const {out} = await run(['keys']);
+  for (const k of Object.values(KEYS)) assert.match(out, new RegExp(k));
+});
+
+test('every CPU an app is offered on has a pinned build', () => {
+  const builds = [...script.matchAll(/^ {2}(\w+)\/(\w+)\)\s+v=[\d.]+; echo "(\S+) ([0-9a-f]{64})"/gm)];
+  const arch = {arm64: 'aarch64', arm: 'armv7', amd64: 'x86_64'};
+  for (const id of ['prowlarr', 'radarr', 'sonarr']) {
+    const app = catalog.find(a => a.id === id);
+    const arches = app.arches?.length ? app.arches : Object.keys(arch);
+    for (const a of arches) assert.ok(builds.some(b => b[1] === id && b[2] === arch[a]), `${id} on ${a}`);
+    assert.deepEqual(app.run, ['/usr/local/lib/homedroid/media-stack', 'run', id]);
+    assert.equal(app.storage.shared, 'Media', `${id} shares the media library with Jellyfin and qBittorrent`);
+  }
+  for (const b of builds) assert.match(b[3], /^https:\/\/github\.com\/(Prowlarr|Radarr|Sonarr)\//);
+});
+
+test('app ports are unique and match the helper', () => {
+  const ports = catalog.map(a => a.port);
+  assert.equal(new Set(ports).size, ports.length);
+  for (const [id, port] of [['prowlarr', 9696], ['radarr', 7878], ['sonarr', 8989], ['seerr', 5055], ['aria2', 6800]]) {
+    assert.equal(catalog.find(a => a.id === id).port, port);
+  }
+});
+
+test('the Cloudflare solver is an in-app module on the port the helper connects Prowlarr to', () => {
+  assert.ok(!catalog.some(a => a.id === 'flaresolverr'), 'no second browser is installed in Alpine');
+  assert.ok(script.includes('FLARE=http://127.0.0.1:8191'));
+  const solverCore = fs.readFileSync('app/src/main/java/dev/homedroid/SolverCore.kt', 'utf8');
+  assert.match(solverCore, /const val PORT = 8191/);
+  const solver = fs.readFileSync('app/src/main/java/dev/homedroid/Solver.kt', 'utf8');
+  assert.match(solver, /bindAddress = NetworkCore\.LOOPBACK_V4\)/, 'it listens on IPv4 loopback only, where Prowlarr connects (#136)');
+  assert.match(solver, /cf-connecting-ip/, 'tunnel traffic is refused');
+  const dashboard = fs.readFileSync('app/src/main/java/dev/homedroid/Dashboard.kt', 'utf8');
+  assert.match(dashboard, /put\("id", "solver"\)/);
+  assert.match(dashboard, /if \(name == "solver"\) return Response\.json/, 'the Logs button has something to show');
+  assert.match(solver, /note\("\$\{job\.method\} \$\{hostOf\(job\.url\)\}/, 'every request is logged, not only errors');
+  assert.ok(!catalog.some(a => a.port === 8191), 'no app uses the solver port');
+});
+
+test('first login repairs an empty Forms account and preserves existing accounts and settings', async () => {
+  const config = {id: 1, username: '', authenticationMethod: 'forms', authenticationRequired: 'enabled', instanceName: 'My Radarr'};
+  stores.radarr.host = config;
+  const first = await run(['initial-login', 'radarr']);
+  assert.equal(first.code, 0, first.out);
+  const passwordFile = path.join(root, 'var/lib/radarr/.homedroid-password');
+  const password = fs.readFileSync(passwordFile, 'utf8').trim();
+  assert.match(password, /^[0-9a-f]{32}$/);
+  assert.equal(fs.statSync(passwordFile).mode & 0o777, 0o600);
+  assert.equal(first.out.includes(password), false);
+  assert.deepEqual(stores.radarr.host, {...config, username: 'homedroid', password, passwordConfirmation: password});
+  assert.equal((await run(['initial-login', 'radarr'])).code, 0);
+  assert.equal(stores.radarr.hostWrites, 1);
+  stores.radarr.host = {...config, username: 'existing-user'};
+  assert.equal((await run(['initial-login', 'radarr'])).code, 0);
+  assert.equal(stores.radarr.hostWrites, 1);
+  assert.equal(stores.radarr.host.username, 'existing-user');
+});
+
+test('an existing qBittorrent connection made without a login gets the login, once', async () => {
+  // Installs from before qBittorrent required a login have the connection with an empty username.
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    const [client] = stores[app]['/downloadclient'];
+    for (const f of client.fields) if (f.name === 'username' || f.name === 'password') f.value = '';
+  }
+  const {code, out} = await run(['link']);
+  assert.equal(code, 0, out);
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    const client = stores[app]['/downloadclient'].find(c => c.name === 'qBittorrent');
+    assert.equal(fieldOf(client, 'username'), 'admin', app);
+    assert.equal(fieldOf(client, 'password'), QBT_PASSWORD, app);
+    assert.equal(client.query, 'forceSave=true');
+    assert.equal(stores[app]['/downloadclient'].filter(c => c.name === 'qBittorrent').length, 1, 'updated in place, not added again');
+  }
+  // A connection the user has set up with their own username is not touched.
+  const [client] = stores.radarr['/downloadclient'];
+  client.fields.find(f => f.name === 'username').value = 'mine';
+  client.fields.find(f => f.name === 'password').value = 'theirs';
+  await run(['link']);
+  assert.equal(fieldOf(stores.radarr['/downloadclient'][0], 'username'), 'mine');
+  assert.equal(fieldOf(stores.radarr['/downloadclient'][0], 'password'), 'theirs');
+});
+
+test('the helper only ever logs in with the stored qBittorrent password, and never when there is none', async () => {
+  assert.ok(qbtLogins.length > 0);
+  for (const l of qbtLogins) assert.deepEqual(l, {username: 'admin', password: QBT_PASSWORD}, 'no failed attempts that count toward a ban');
+  const file = path.join(root, 'var/lib/qbittorrent/.homedroid-webui');
+  fs.rmSync(file);
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) {
+    stores[app]['/downloadclient'].length = 0;
+    fs.rmSync(path.join(root, 'var/lib', app, '.homedroid-linked-qbittorrent'));
+  }
+  const seen = qbtLogins.length;
+  await run(['link']);
+  assert.equal(qbtLogins.length, seen, 'no password file, no login attempt');
+  for (const app of ['radarr', 'sonarr', 'prowlarr']) assert.equal(stores[app]['/downloadclient'].length, 0, 'qBittorrent is not connected without its login');
+  fs.writeFileSync(file, QBT_PASSWORD);
+});
+
+test('media-stack never relies on qBittorrent skipping the login', () => {
+  assert.doesNotMatch(script, /api\/v2\/app\/version/);
+  assert.doesNotMatch(script, /\\"username\\":\\"\\"/);
+});
+, 'm'));
   assert.match(app.install, /^rpc-listen-port=6800$/m);
   assert.match(app.install, /^rpc-secret=\\$secret$/m);
   assert.match(app.install, /^enable-dht=false$/m);
