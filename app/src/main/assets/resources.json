@@ -163,6 +163,6 @@
   "samba-nas": {
     "ram": "25–45 MB",
     "cpu": "low",
-    "note": "SMB file sharing uses little CPU when idle; active transfers depend on USB and Wi-Fi speed."
+    "note": "SMB 2/3 file sharing uses little CPU when idle; active transfers depend on USB and Wi-Fi speed. TCP 4450."
   }
 }

@@ -1439,5 +1439,48 @@
         "rsync"
       ]
     }
+  },
+  {
+    "id": "samba-nas",
+    "name": "HomeDroid SMB NAS",
+    "description": "Share the USB NAS folder with Windows, macOS and Linux over authenticated SMB 2/3. Runs without Android root on TCP 4450.",
+    "port": 4450,
+    "size": "≈ 15 MB",
+    "openable": false,
+    "install": "apk add --no-cache samba\nset -eu\ndata=/var/lib/samba-nas\nmkdir -p \"$data\"/{private,lock,state,cache,pid} /var/log/samba /media/HOMEDROID_NAS/{Shared/Documents,Shared/Pictures,Shared/Videos,Downloads/Active,Downloads/Completed,Downloads/Temporary,Private,Backups}\nchmod 700 \"$data\"\nif [ ! -s \"$data/password\" ]; then\n  (umask 077; od -An -N18 -tx1 /dev/urandom | tr -d ' \\n' > \"$data/password.tmp\"; mv \"$data/password.tmp\" \"$data/password\")\nfi\nif ! id naslite >/dev/null 2>&1; then adduser -D -H -s /sbin/nologin naslite; fi\nif [ ! -s \"$data/passdb-initialized\" ]; then\n  printf '%s\\n%s\\n' \"$(cat \"$data/password\")\" \"$(cat \"$data/password\")\" | smbpasswd -s -a naslite\n  touch \"$data/passdb-initialized\"\nfi\ncat > \"$data/smb.conf.tmp\" <<'CONF'\n[global]\n  workgroup = WORKGROUP\n  server role = standalone server\n  security = user\n  map to guest = never\n  server min protocol = SMB2_10\n  server max protocol = SMB3\n  smb ports = 4450\n  disable netbios = yes\n  load printers = no\n  printing = bsd\n  printcap name = /dev/null\n  log file = /var/log/samba/log.%m\n  max log size = 256\n  private dir = /var/lib/samba-nas/private\n  lock directory = /var/lib/samba-nas/lock\n  state directory = /var/lib/samba-nas/state\n  cache directory = /var/lib/samba-nas/cache\n  pid directory = /var/lib/samba-nas/pid\n  server string = HomeDroid NAS\n\n[HOMEDROID_NAS]\n  path = /media/HOMEDROID_NAS\n  browseable = yes\n  read only = no\n  guest ok = no\n  valid users = naslite\n  force user = naslite\n  create mask = 0660\n  directory mask = 0770\n  inherit permissions = yes\nCONF\nmv \"$data/smb.conf.tmp\" \"$data/smb.conf\"\nchmod 600 \"$data/password\" \"$data/smb.conf\"\n",
+    "uninstall": "apk del samba",
+    "data": [
+      "/var/lib/samba-nas"
+    ],
+    "run": [
+      "/usr/sbin/smbd",
+      "--foreground",
+      "--no-process-group",
+      "--configfile=/var/lib/samba-nas/smb.conf"
+    ],
+    "env": {},
+    "storage": {
+      "path": "/media/HOMEDROID_NAS",
+      "label": "Shared USB storage",
+      "shared": "HOMEDROID_NAS"
+    },
+    "notice": {
+      "fields": {
+        "password": {
+          "file": "/var/lib/samba-nas/password"
+        }
+      },
+      "text": "Windows share: \\\\\\\\DEVICE_IP\\\\HOMEDROID_NAS | TCP 4450 | User: naslite | Password: {password}"
+    },
+    "connection": {
+      "username": "naslite",
+      "passwordFile": "/var/lib/samba-nas/password"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "samba"
+      ]
+    }
   }
 ]
