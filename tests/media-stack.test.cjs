@@ -504,17 +504,7 @@ test('media-stack never relies on qBittorrent skipping the login', () => {
   assert.doesNotMatch(script, /api\/v2\/app\/version/);
   assert.doesNotMatch(script, /\\"username\\":\\"\\"/);
 });
-, 'm'));
-  assert.match(app.install, /^rpc-listen-port=6800$/m);
-  assert.match(app.install, /^rpc-secret=\\$secret$/m);
-  assert.match(app.install, /^enable-dht=false$/m);
-  assert.match(app.install, /^enable-peer-exchange=false$/m);
-  assert.match(app.install, /^enable-lpd=false$/m);
-  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
-  const f = app.notice.fields.secret;
-  assert.equal(f.file, '/var/lib/aria2/aria2.conf');
-  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
-});
+
 
 test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
   const none = await run(['link']);
@@ -730,15 +720,7 @@ test('media-stack never relies on qBittorrent skipping the login', () => {
   assert.doesNotMatch(script, /api\/v2\/app\/version/);
   assert.doesNotMatch(script, /\\"username\\":\\"\\"/);
 });
-, 'm'));
-  assert.match(app.install, /^enable-dht=false$/m);
-  assert.match(app.install, /^enable-peer-exchange=false$/m);
-  assert.match(app.install, /^enable-lpd=false$/m);
-  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
-  const f = app.notice.fields.secret;
-  assert.equal(f.file, '/var/lib/aria2/aria2.conf');
-  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
-});
+
 
 test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
   const none = await run(['link']);
@@ -954,17 +936,7 @@ test('media-stack never relies on qBittorrent skipping the login', () => {
   assert.doesNotMatch(script, /api\/v2\/app\/version/);
   assert.doesNotMatch(script, /\\"username\\":\\"\\"/);
 });
-, 'm'));
-  assert.match(app.install, /^rpc-listen-port=6800$/m);
-  assert.match(app.install, /^rpc-secret=\\$secret$/m);
-  assert.match(app.install, /^enable-dht=false$/m);
-  assert.match(app.install, /^enable-peer-exchange=false$/m);
-  assert.match(app.install, /^enable-lpd=false$/m);
-  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
-  const f = app.notice.fields.secret;
-  assert.equal(f.file, '/var/lib/aria2/aria2.conf');
-  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
-});
+
 
 test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
   const none = await run(['link']);
