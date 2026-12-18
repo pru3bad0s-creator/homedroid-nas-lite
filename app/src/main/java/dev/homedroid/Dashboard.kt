@@ -36,7 +36,6 @@ class Dashboard(private val ctx: Context) {
     private val ir = IrBlaster(ctx, cfg)
     private val batteryGuard = BatteryGuard(ctx, cfg)
     private val mail = Mail(cfg, apps, alpine)
-    private val repeater = WifiRepeater.get(ctx)
     private val routines = Routines(ctx, ai)
     private val databases = Databases(paths, files, apps, deploys, alpine)
     private val mcp = Mcp(ctx, cfg, files, ai) { route(it) }
@@ -66,7 +65,6 @@ class Dashboard(private val ctx: Context) {
         domains.start()
         ddns.start()
         portForwards.start()
-        repeater.resume()
         try {
             cluster.start()
         } catch (e: java.io.IOException) {
@@ -78,7 +76,6 @@ class Dashboard(private val ctx: Context) {
         if (phoneInstance === this) phoneInstance = null
         routines.stop()
         batteryGuard.stop()
-        repeater.suspend()
         portForwards.stop()
         ddns.stop()
         ai.stop()
@@ -247,7 +244,6 @@ class Dashboard(private val ctx: Context) {
             seg.firstOrNull() == "battery-guard" -> batteryGuard.handle(r, seg.drop(1), peer != null)
             seg.firstOrNull() == "root" -> Root.get(ctx).handle(r, seg.drop(1), peer != null)
             seg.firstOrNull() == "mail" -> mail.handle(r, seg.drop(1))
-            seg.firstOrNull() == "repeater" -> repeater.handle(r, seg.drop(1))
             seg.firstOrNull() == "mcp" -> mcp.api(r, seg.drop(1), peer != null)
             seg.firstOrNull() == "network" -> network.handle(r, seg.drop(1))
             seg.firstOrNull() == "ddns" -> ddns.handle(r, seg.drop(1))
@@ -523,10 +519,6 @@ class Dashboard(private val ctx: Context) {
             .put("description", "For a phone that stays plugged in: switches a smart plug so the battery stays between two levels instead of sitting at 100%.")
             .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.batteryGuardEnabled)
             .put("state", if (cfg.batteryGuardEnabled) "ready" else "stopped"))
-        core.put(JSONObject().put("id", "repeater").put("name", "Wi-Fi repeater")
-            .put("description", "Share this phone's internet over its own Wi-Fi network (Wi-Fi Direct) through built-in HTTP and SOCKS5 proxies. No root; devices set a proxy.")
-            .put("port", RepeaterCore.HTTP_PORT).put("kind", "core").put("installed", true).put("enabled", cfg.repeaterEnabled)
-            .put("state", repeater.json().getString("state")))
         core.put(network.module())
         // Typical memory and CPU use, shown on each module card.
         val resources = ModuleResources.all(ctx)
@@ -840,10 +832,6 @@ class Dashboard(private val ctx: Context) {
             if (action !in setOf("enable", "disable")) return Response.error(400, "Wake on LAN can only be turned on or off")
             cfg.wolEnabled = action == "enable"
             return Response.ok()
-        }
-        if (id == "repeater") {
-            if (action !in setOf("enable", "disable")) return Response.error(400, "The Wi-Fi repeater can only be turned on or off")
-            return repeater.setEnabled(action == "enable")?.let { Response.error(409, it) } ?: Response.ok()
         }
         if (id == "ai") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "AI can only be turned on or off")
