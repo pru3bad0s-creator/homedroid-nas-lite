@@ -1382,5 +1382,62 @@
       "username": "admin@homedroid.local",
       "passwordFile": "@data/brightbean/.homedroid-password"
     }
+  },
+  {
+    "id": "lighttpd",
+    "name": "Lighttpd Web Server",
+    "description": "Lightweight web server for sharing a simple website or read-only files on your local network. Content lives in the selected USB storage.",
+    "port": 8088,
+    "size": "≈ 8 MB",
+    "install": "apk add --no-cache lighttpd\nmkdir -p /media/Web\ncat > /etc/lighttpd/lighttpd.conf <<'CONF'\nserver.document-root = \"/media/Web\"\nserver.bind = \"0.0.0.0\"\nserver.port = 8088\nserver.errorlog = \"/var/log/lighttpd/error.log\"\nserver.pid-file = \"/run/lighttpd.pid\"\nindex-file.names = ( \"index.html\" )\ndir-listing.activate = \"enable\"\nserver.modules = ( \"mod_accesslog\", \"mod_dirlisting\", \"mod_indexfile\" )\nCONF\nmkdir -p /var/log/lighttpd /run\n",
+    "uninstall": "apk del lighttpd",
+    "data": [],
+    "run": [
+      "/usr/sbin/lighttpd",
+      "-D",
+      "-f",
+      "/etc/lighttpd/lighttpd.conf"
+    ],
+    "env": {},
+    "storage": {
+      "path": "/media",
+      "label": "Web content",
+      "shared": "Web"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "lighttpd"
+      ]
+    }
+  },
+  {
+    "id": "rsync",
+    "name": "Rsync Read-only Share",
+    "description": "Low-memory file transfer service for backups and LAN copies. Exposes USB storage as a read-only rsync module; no web interface or write access.",
+    "port": 873,
+    "size": "≈ 3 MB",
+    "openable": false,
+    "install": "apk add --no-cache rsync\nmkdir -p /media /var/log\ncat > /etc/rsyncd.conf <<'CONF'\nuse chroot = false\nmax connections = 2\nlog file = /var/log/rsyncd.log\npid file = /run/rsyncd.pid\n[media]\npath = /media\ncomment = HomeDroid USB media (read-only)\nread only = true\nlist = true\nuid = nobody\ngid = nobody\nCONF\n",
+    "uninstall": "apk del rsync",
+    "data": [],
+    "run": [
+      "/usr/bin/rsync",
+      "--daemon",
+      "--no-detach",
+      "--config=/etc/rsyncd.conf"
+    ],
+    "env": {},
+    "storage": {
+      "path": "/media",
+      "label": "Shared USB storage",
+      "shared": "Media"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "rsync"
+      ]
+    }
   }
 ]
