@@ -1386,10 +1386,10 @@
   {
     "id": "lighttpd",
     "name": "HomeDroid Video Player Lite",
-    "description": "Ultra-light HTML5 video player and read-only web file server. Plays compatible MP4/WebM files in the client browser with no server-side transcoding or media indexing. Open port 8088 and select /player.html.",
+    "description": "Ultra-light HTML5 video player and read-only web server for the shared Videos folder. Plays compatible MP4/WebM files directly in the client browser; no server-side transcoding, thumbnails or media indexing. Open port 8088 and select /player.html.",
     "port": 8088,
     "size": "≈ 8 MB",
-    "install": "apk add --no-cache lighttpd\nmkdir -p /media/Web\ncat > /media/Web/player.html <<'HTML'\n<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta charset=\"utf-8\"><title>HomeDroid Video Lite</title><style>body{font:16px system-ui;max-width:900px;margin:2rem auto;padding:0 1rem;background:#111;color:#eee}input,button{font:inherit;padding:.65rem;border-radius:8px;border:1px solid #555;background:#222;color:#fff}input{width:min(68%,34rem)}video{width:100%;max-height:70vh;margin-top:1rem;background:#000}small{color:#aaa}</style><h1>HomeDroid Video Lite</h1><p>Enter a video path relative to this server, e.g. <code>/Videos/movie.mp4</code>.</p><form id=\"f\"><input id=\"u\" placeholder=\"/Videos/movie.mp4\" required><button>Play</button></form><video id=\"v\" controls playsinline preload=\"metadata\"></video><p><small>HTML5 playback in your client browser. No server-side transcoding.</small></p><script>f.onsubmit=e=>{e.preventDefault();const p=u.value.trim();if(!p.startsWith(\"/\")){alert(\"Use a path starting with /\");return}v.src=p;v.load();v.play().catch(()=>{})}</script></html>\nHTML\ncat > /etc/lighttpd/lighttpd.conf <<'CONF'\nserver.document-root = \"/media/Web\"\nserver.bind = \"0.0.0.0\"\nserver.port = 8088\nserver.errorlog = \"/var/log/lighttpd/error.log\"\nserver.pid-file = \"/run/lighttpd.pid\"\nindex-file.names = ( \"index.html\" )\ndir-listing.activate = \"enable\"\nserver.modules = ( \"mod_accesslog\", \"mod_dirlisting\", \"mod_indexfile\" )\nCONF\nmkdir -p /var/log/lighttpd /run\n",
+    "install": "apk add --no-cache lighttpd\nmkdir -p /media/Web /media/HOMEDROID_NAS/Shared/Videos\ncat > /media/Web/player.html <<'HTML'\n<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta charset=\"utf-8\"><title>HomeDroid Video Lite</title><style>body{font:16px system-ui;max-width:900px;margin:2rem auto;padding:0 1rem;background:#111;color:#eee}input,button{font:inherit;padding:.65rem;border-radius:8px;border:1px solid #555;background:#222;color:#fff}input{width:min(68%,34rem)}video{width:100%;max-height:70vh;margin-top:1rem;background:#000}small{color:#aaa}a{color:#8cf}</style><h1>HomeDroid Video Lite</h1><p>Videos in <code>HOMEDROID_NAS/Shared/Videos</code> are available under <a href=\"/videos/\">/videos/</a>. Enter a file path below.</p><form id=\"f\"><input id=\"u\" value=\"/videos/\" placeholder=\"/videos/movie.mp4\" required><button>Play</button></form><video id=\"v\" controls playsinline preload=\"metadata\"></video><p><small>Playback is decoded by the device/browser. No transcoding or background indexing.</small></p><script>f.onsubmit=e=>{e.preventDefault();const p=u.value.trim();if(!p.startsWith(\"/videos/\")){alert(\"Choose a file under /videos/\");return}v.src=p;v.load();v.play().catch(()=>{})}</script></html>\nHTML\ncat > /etc/lighttpd/lighttpd.conf <<'CONF'\nserver.document-root = \"/media/Web\"\nserver.bind = \"0.0.0.0\"\nserver.port = 8088\nserver.errorlog = \"/var/log/lighttpd/error.log\"\nserver.pid-file = \"/run/lighttpd.pid\"\nindex-file.names = ( \"index.html\" )\ndir-listing.activate = \"enable\"\nserver.modules = ( \"mod_accesslog\", \"mod_alias\", \"mod_dirlisting\", \"mod_indexfile\" )\nalias.url = ( \"/videos/\" => \"/media/HOMEDROID_NAS/Shared/Videos/\" )\nCONF\nmkdir -p /var/log/lighttpd /run\n",
     "uninstall": "apk del lighttpd",
     "data": [],
     "run": [
@@ -1483,7 +1483,7 @@
   {
     "id": "chromium",
     "name": "Chromium Browser Lite",
-    "description": "Chromium virtual Lite de bajo consumo. Objetivo inferior a 200 MB en páginas ligeras; no es un límite RSS garantizado. Perfil de baja memoria, un solo renderer y heap V8 limitado a 96 MB. Acceso LAN por puerto 3002. Compatible únicamente con ARM64 (arm64) y x86-64; ARM de 32 bits no está soportado.",
+    "description": "Chromium virtual Lite tuned for low memory. Target below 200 MB on simple pages, not a guaranteed RSS ceiling; sites with heavy JavaScript or video can exceed it. One renderer, low-end mode and a 64 MB V8 old-space cap. LAN port 3002. ARM64 and x86-64 only; 32-bit ARM is unsupported.",
     "port": 3002,
     "size": "≈ 700 MB image; runtime memory optimized",
     "arches": [
@@ -1507,7 +1507,7 @@
           "TZ": "America/Lima",
           "CUSTOM_USER": "homedroid",
           "PASSWORD": "{{secret}}",
-          "CHROME_CLI": "--disable-dev-shm-usage --disable-gpu --no-zygote --renderer-process-limit=1 --enable-low-end-device-mode --disable-background-networking --disable-component-update --disable-extensions --disable-sync --disable-translate --disable-default-apps --disable-software-rasterizer --disable-features=MediaRouter,OptimizationHints,Translate,BackForwardCache --js-flags=--max-old-space-size=96",
+          "CHROME_CLI": "--disable-dev-shm-usage --disable-gpu --disable-gpu-compositing --no-zygote --renderer-process-limit=1 --process-per-site --enable-low-end-device-mode --disable-background-networking --disable-component-update --disable-extensions --disable-sync --disable-translate --disable-default-apps --disable-breakpad --disable-crash-reporter --disable-metrics --disable-domain-reliability --disable-features=MediaRouter,OptimizationHints,Translate,BackForwardCache,PaintHolding,MediaSessionService --js-flags=--max-old-space-size=64",
           "CUSTOM_PORT": "3002",
           "CUSTOM_HTTPS_PORT": "3003"
         },
