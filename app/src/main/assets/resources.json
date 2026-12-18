@@ -10,20 +10,10 @@
     "cpu": "low",
     "note": "Grows with traffic to your sites."
   },
-  "tunnel": {
-    "ram": "30–60 MB",
-    "cpu": "low",
-    "note": "Grows with the traffic it carries."
-  },
   "tailscale": {
     "ram": "40–80 MB",
     "cpu": "medium",
     "note": "Encrypts traffic in software, so large transfers keep a core busy."
-  },
-  "camera": {
-    "ram": "50–120 MB",
-    "cpu": "medium",
-    "note": "Only while streaming or recording. Uses more battery and warms the phone."
   },
   "ai": {
     "ram": "model size + 0.3–1 GB",
@@ -34,11 +24,6 @@
     "ram": "under 1 MB",
     "cpu": "low",
     "note": "Runs only while sending a wake-up packet."
-  },
-  "ir": {
-    "ram": "under 1 MB",
-    "cpu": "low",
-    "note": "Runs only while sending an infrared signal."
   },
   "battery": {
     "ram": "under 1 MB",
@@ -79,11 +64,6 @@
     "ram": "150–200 MB",
     "cpu": "low",
     "note": "Busy for a few seconds during each search."
-  },
-  "solver": {
-    "ram": "20–40 MB idle, 100–250 MB while checking",
-    "cpu": "medium",
-    "note": "Opens a page in this phone's WebView only while Prowlarr needs a Cloudflare check passed."
   },
   "radarr": {
     "ram": "180–300 MB",
