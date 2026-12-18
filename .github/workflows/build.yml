@@ -84,7 +84,10 @@ jobs:
 
       - name: Build native binaries
         if: steps.native.outputs.cache-hit != 'true'
-        run: native/build-all.sh $ABIS
+        run: |
+          # ZIP-based repo imports can lose executable bits on shell scripts.
+          chmod +x native/*.sh native/tests/*.sh
+          native/build-all.sh $ABIS
 
       - uses: gradle/actions/setup-gradle@v4
 
