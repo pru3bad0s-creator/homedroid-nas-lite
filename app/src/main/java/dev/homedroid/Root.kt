@@ -51,7 +51,7 @@ class Root private constructor(context: Context) {
         val id = s.run("id", RootCore.GRANT_TIMEOUT_MS)
         val ok = id.ok && RootCore.isRootId(id.output)
         granted = ok
-        grantDetail = if (ok) "" else id.outcome.detail.ifEmpty { "su answered: ${id.output.take(120)}" }
+        grantDetail = if (ok) "" else id.outcome.detail.ifEmpty { id.output.take(120).ifEmpty { "No usable su shell. This device may not be rooted or its root manager may have denied Homedroid." } }
         if (!ok) { s.close(); shell = null; return null }
         shell = s
         return s
