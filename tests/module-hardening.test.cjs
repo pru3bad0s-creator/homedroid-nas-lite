@@ -148,17 +148,19 @@ test('HomeDroid SMB creates every Samba runtime directory before apk triggers ru
   assert.match(start, /testparm -s "\$conf"/);
 });
 
-test('virtual Chromium Lite is 64-bit and uses a low-memory profile with a 96 MB V8 heap cap', () => {
+test('virtual Chromium Lite is 64-bit and uses a stricter low-memory profile with a 64 MB V8 heap cap', () => {
   const a = byId.chromium;
   assert.deepEqual(a.arches, ['arm64', 'amd64']);
   assert.match(a.description, /inferior a 200 MB/);
   assert.match(a.description, /no es un límite RSS garantizado/);
   const cli = a.services.find(s => s.name === 'server').env.CHROME_CLI;
   assert.match(cli, /--renderer-process-limit=1/);
-  assert.match(cli, /--max-old-space-size=96/);
+  assert.match(cli, /--max-old-space-size=64/);
   assert.match(cli, /--enable-low-end-device-mode/);
   assert.match(cli, /--disable-extensions/);
-  assert.match(cli, /--disable-software-rasterizer/);
+  assert.match(cli, /--disable-gpu-compositing/);
+  assert.match(cli, /--process-per-site/);
+  assert.match(cli, /--disable-breakpad/);
   assert.doesNotMatch(cli, /--max-old-space-size=384/);
 });
 
