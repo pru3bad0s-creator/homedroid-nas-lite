@@ -5,6 +5,9 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 /**
  * Dashboard API for SSH access: the authorized keys, the session log sshd writes, and the
@@ -18,6 +21,9 @@ class SshAdmin(private val paths: Paths, private val alpine: Alpine) {
     private val alpineHistory get() = File(alpine.root, "root/.ash_history")
 
     fun handle(r: Request, seg: List<String>): Response = when {
+        r.method == "GET" && seg == listOf("credentials") -> Response.json(JSONObject().put("configured", paths.sshPasswordFile.isFile).put("username", paths.sshPasswordFile.takeIf { it.isFile }?.readText()?.substringBefore(':').orEmpty()))
+        r.method == "POST" && seg == listOf("credentials") -> setCredentials(r.json())
+        r.method == "DELETE" && seg == listOf("credentials") -> { paths.sshPasswordFile.delete(); Response.ok() }
         r.method == "GET" && seg == listOf("keys") -> Response.json(jsonArray(keys().map {
             JSONObject().put("type", it.type).put("fingerprint", it.fingerprint).put("name", it.comment)
         }))
@@ -41,6 +47,28 @@ class SshAdmin(private val paths: Paths, private val alpine: Alpine) {
             Response.ok()
         }
         else -> Response.error(404, "no such endpoint")
+    }
+
+    private fun setCredentials(o: JSONObject): Response {
+        val username = o.optString("username").trim()
+        val password = o.optString("password")
+        if (!username.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{2,31}"))) return Response.error(400, "Username must be 3–32 characters and start with a letter")
+        if (password.length !in 12..128) return Response.error(400, "Password must contain 12–128 characters")
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val spec = PBEKeySpec(password.toCharArray(), salt, 210000, 256)
+        val hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        writePassword("$"+"{username}:"+Base64.getEncoder().encodeToString(salt)+":"+Base64.getEncoder().encodeToString(hash)+"\n")
+        return Response.json(JSONObject().put("configured", true).put("username", username))
+    }
+
+    private fun writePassword(text: String) {
+        paths.sshPasswordFile.parentFile!!.mkdirs()
+        val tmp = File(paths.sshPasswordFile.path + ".tmp")
+        tmp.writeText(text)
+        tmp.setReadable(false, false); tmp.setWritable(false, false)
+        tmp.setReadable(true, true); tmp.setWritable(true, true)
+        if (!tmp.renameTo(paths.sshPasswordFile)) { tmp.delete(); throw IllegalStateException("could not save SSH credentials") }
     }
 
     private fun keys(): List<Key> = paths.authorizedKeys.takeIf { it.exists() }?.readLines().orEmpty().mapNotNull(::parse)
