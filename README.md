@@ -254,7 +254,7 @@ To use a self-hosted Headscale server instead of Tailscale's own, enter its `htt
 | YTPTube | Web interface for yt-dlp: queue, schedule and watch downloads from YouTube and other sites (64-bit phones) | 8480 |
 | opencode | AI coding agent with a web interface, reached over Tailscale HTTPS or a private domain (64-bit phones) | 4096 |
 | BrightBean Studio | Social media scheduling, approvals, inbox and media library across 10+ platforms (64-bit phones) | 8020 |
-| Chromium Browser | Virtual browser desktop, accessible from another device on your local network (64-bit phones) | 3000 |
+| Chromium Browser | Virtual browser desktop, accessible from another device on your local network (64-bit phones) | 3002 |
 | Wi-Fi repeater | Wi-Fi Direct network with HTTP, SOCKS5 and PAC proxies | 8282, 8283, 8284 |
 | Tailscale / Cloudflare Tunnel | Private / public remote access | Service-dependent |
 
