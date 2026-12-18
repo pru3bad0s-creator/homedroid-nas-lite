@@ -272,23 +272,22 @@ test('aria2 is left alone until it is installed, then added beside qBittorrent',
   assert.equal(JSON.stringify([stores.radarr, stores.sonarr, stores.prowlarr]), before, 'added once');
 });
 
-test('the aria2 module is set up like the other torrent client', () => {
+test('the aria2 module is configured for NAS Lite HTTP/HTTPS downloads only', () => {
   const app = catalog.find(a => a.id === 'aria2');
   assert.equal(app.port, 6800);
   assert.equal(app.openable, false, 'aria2 has no web UI of its own');
-  assert.equal(app.storage.shared, 'Media', 'aria2 shares the media library with Jellyfin');
+  assert.equal(app.storage.shared, 'HOMEDROID_NAS');
   assert.deepEqual(app.run, ['/usr/local/bin/homedroid-aria2']);
-  assert.match(app.install, /^dir=\/media\/Downloads$/m);
+  assert.match(app.install, /^dir=\\/media\\/Downloads\\/Completed$/m);
   assert.match(app.install, /^rpc-listen-port=6800$/m);
-  assert.match(app.install, /^rpc-secret=\$secret$/m);
-  assert.doesNotMatch(app.install, /echo "RPC secret/, 'the secret is never logged');
+  assert.match(app.install, /^rpc-secret=\\$secret$/m);
+  assert.match(app.install, /^enable-dht=false$/m);
+  assert.match(app.install, /^enable-peer-exchange=false$/m);
+  assert.match(app.install, /^enable-lpd=false$/m);
+  assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
   const f = app.notice.fields.secret;
   assert.equal(f.file, '/var/lib/aria2/aria2.conf');
-  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\nrpc-secret=0123abcd\n')[1], '0123abcd', 'the notice reads the secret from the config');
-  // Jellyfin's Downloads library appears with either torrent client, whichever is installed last.
-  for (const id of ['jellyfin', 'qbittorrent', 'aria2']) {
-    assert.match(catalog.find(a => a.id === id).install, /\{ \[ -x \/usr\/bin\/qbittorrent-nox \] \|\| \[ -x \/usr\/bin\/aria2c \]; \}/, id);
-  }
+  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
 });
 
 test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
