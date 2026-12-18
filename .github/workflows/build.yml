@@ -98,18 +98,8 @@ jobs:
       - name: Build APKs
         run: ./gradlew assembleRelease
 
-      # Ship the upstream no-root SMB companion separately; it is not embedded in HomeDroid.
-      - name: Download anSMBserver companion
-        run: |
-          mkdir -p dist
-          curl --fail --location --retry 3 \
-            https://github.com/mycccc/anSMBserver/releases/download/v1.0/anSMBserver-1.0-release.apk \
-            --output dist/anSMBserver-1.0-release.apk
-          echo "ae4beda3d2d27cfffc0b32034880553676d4cdf6c4769ca7f41ea0d3b95b2b37  dist/anSMBserver-1.0-release.apk" | sha256sum --check
-
       - uses: actions/upload-artifact@v4
         with:
           name: homedroid-nas-lite-apks
           path: |
             app/build/outputs/apk/release/*.apk
-            dist/anSMBserver-1.0-release.apk
