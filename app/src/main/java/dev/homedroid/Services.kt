@@ -74,7 +74,7 @@ object Services {
                     p.exe("sshd"),
                     "-listen", if (c.sshEnabled) ":${c.sshPort}" else "127.0.0.1:0",
                     "-hostkey", p.hostKey.path,
-                    "-authorized-keys", p.authorizedKeys.path,
+                    "-authorized-keys", p.authorizedKeys.path, "-password-file", p.sshPasswordFile.path,
                     "-home", p.home.path,
                 ) + LogStoreCore.sshdSessionLogArgs(p.sessionLog.path, c.memoryOnlyLogs) + listOf(
                     "-terminal-listen", "127.0.0.1:${Terminal.port(c.sshPort)}",
