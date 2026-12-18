@@ -278,16 +278,16 @@ test('the aria2 module is configured for NAS Lite HTTP/HTTPS downloads only', ()
   assert.equal(app.openable, false, 'aria2 has no web UI of its own');
   assert.equal(app.storage.shared, 'HOMEDROID_NAS');
   assert.deepEqual(app.run, ['/usr/local/bin/homedroid-aria2']);
-  assert.match(app.install, new RegExp('^dir=/media/Downloads/Completed
+  assert.match(app.install, new RegExp('^dir=/media/Downloads/Completed' + '$', 'm'));
   assert.match(app.install, /^rpc-listen-port=6800$/m);
-  assert.match(app.install, new RegExp('^rpc-secret=\\\\$secret
+  assert.match(app.install, new RegExp('^rpc-secret=\\$secret' + '$', 'm'));
   assert.match(app.install, /^enable-dht=false$/m);
   assert.match(app.install, /^enable-peer-exchange=false$/m);
   assert.match(app.install, /^enable-lpd=false$/m);
   assert.match(app.install, /Only HTTP and HTTPS URLs are allowed/);
   const f = app.notice.fields.secret;
   assert.equal(f.file, '/var/lib/aria2/aria2.conf');
-  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\\nrpc-secret=0123abcd\\n')[1], '0123abcd');
+  assert.equal(new RegExp(f.pattern, 'm').exec('dir=/x\nrpc-secret=0123abcd\n')[1], '0123abcd');
 });
 
 test('the Cloudflare solver is added to Prowlarr only once it answers', async () => {
