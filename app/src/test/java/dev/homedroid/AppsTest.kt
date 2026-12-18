@@ -24,8 +24,9 @@ class AppsTest {
         assertEquals("@data/credentials/password", samba.connection?.passwordPath)
         val smbServer = samba.services.single()
         assertEquals("{{secret}}", smbServer.env["NAS_PASSWORD"])
-        assertTrue(smbServer.run!!.single().contains("smb ports = 4450"))
-        assertTrue(smbServer.run.single().contains("server min protocol = SMB2_10"))
+        assertEquals("/bin/sh", smbServer.run!![0])
+        assertTrue(smbServer.run[2].contains("smb ports = 4450"))
+        assertTrue(smbServer.run[2].contains("server min protocol = SMB2_10"))
         assertEquals(mapOf("@storage" to "/media", "@data/samba" to "/var/lib/samba", "@data/credentials" to "/credentials"), smbServer.binds.toMap())
 
         val aria2 = byId.getValue("aria2")
