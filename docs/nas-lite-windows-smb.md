@@ -6,7 +6,7 @@ HomeDroid NAS Lite incorpora Samba como módulo integrado opcional. No requiere 
 - Recurso: `HOMEDROID_NAS`.
 - SMB 2.1 / SMB 3; SMB1 deshabilitado.
 - Puerto TCP alternativo: `4450`.
-- Usuario inicial: `nasuser`; contraseña aleatoria generada y mostrada en Connection details del módulo SMB NAS.
+- Usuario inicial: `naslite`; contraseña aleatoria generada y mostrada en Connection details del módulo HomeDroid SMB NAS.
 - Selecciona el disco USB como almacenamiento del módulo desde HomeDroid.
 - Se crean Shared/Documents, Shared/Pictures, Shared/Videos, Downloads/Active, Downloads/Completed, Downloads/Temporary, Private y Backups.
 - Autenticación obligatoria; acceso limitado a rangos IPv4 privados.
@@ -18,7 +18,7 @@ Abre PowerShell como administrador:
 
 ```powershell
 $ip = "IP_DE_LA_MI_BOX"
-$cred = Get-Credential -UserName "nasuser"
+$cred = Get-Credential -UserName "naslite"
 New-SmbMapping -LocalPath "Z:" -RemotePath "\\$ip\HOMEDROID_NAS" -TcpPort 4450 -Credential $cred -Persistent $true
 ```
 

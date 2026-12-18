@@ -8,7 +8,7 @@ class AppsTest {
     @Test fun parsesRealCatalogWithValidUpdateSpecs() {
         val file = listOf(File("src/main/assets/apps.json"), File("app/src/main/assets/apps.json")).first(File::isFile)
         val catalog = Apps.parse(file.readText())
-        assertEquals(26, catalog.size)
+        assertEquals(25, catalog.size)
 
         val byId = catalog.associateBy { it.id }
         assertEquals("apk", byId.getValue("jellyfin").update.kind)
@@ -30,6 +30,18 @@ class AppsTest {
         assertTrue(smbCommand[2].contains("smb ports = 4450"))
         assertTrue(smbCommand[2].contains("server min protocol = SMB2_10"))
         assertEquals(mapOf("@storage" to "/media", "@data/samba" to "/var/lib/samba", "@data/credentials" to "/credentials"), smbServer.binds.toMap())
+
+        val sambaNas = byId.getValue("samba-nas")
+        assertEquals(4450, sambaNas.port)
+        assertEquals("apk", sambaNas.update.kind)
+        assertEquals(listOf("samba-server", "samba-common-tools"), sambaNas.update.packages)
+        assertEquals("/media", sambaNas.storagePath)
+        assertEquals("HOMEDROID_NAS", sambaNas.storageShared)
+        assertEquals("/var/lib/samba/.naslite-password", sambaNas.noticeFields.single { it.name == "password" }.path)
+        val smbRun = sambaNas.services.single().run!!
+        assertEquals("/bin/sh", smbRun[0])
+        assertTrue(smbRun[2].contains("smbd --foreground --no-process-group --configfile=/etc/samba/smb.conf"))
+        assertEquals(mapOf("@storage" to "/media"), sambaNas.services.single().binds.toMap())
 
         val aria2 = byId.getValue("aria2")
         assertEquals(6800, aria2.port)
