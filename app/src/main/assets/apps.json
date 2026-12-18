@@ -1382,5 +1382,65 @@
       "username": "admin@homedroid.local",
       "passwordFile": "@data/brightbean/.homedroid-password"
     }
+  },
+  {
+    "id": "samba-nas",
+    "name": "HomeDroid SMB NAS",
+    "description": "SMB 2/3 file sharing for Windows 11 over TCP 4450 (no root; Windows 11 24H2 supports custom SMB ports). Shares /media/HOMEDROID_NAS.",
+    "port": 4450,
+    "size": "≈ 20 MB",
+    "arches": [
+      "arm64",
+      "armv7",
+      "amd64"
+    ],
+    "install": "apk add --no-cache samba-server samba-common-tools\nmkdir -p /var/lib/samba/private /var/log/samba /media/HOMEDROID_NAS/Shared/Documents /media/HOMEDROID_NAS/Shared/Pictures /media/HOMEDROID_NAS/Shared/Videos /media/HOMEDROID_NAS/Downloads/Active /media/HOMEDROID_NAS/Downloads/Completed /media/HOMEDROID_NAS/Downloads/Temporary /media/HOMEDROID_NAS/Private /media/HOMEDROID_NAS/Backups\nif ! id naslite >/dev/null 2>&1; then adduser -D -H -s /sbin/nologin naslite; fi\nif [ ! -s /var/lib/samba/.naslite-password ]; then umask 077; tr -dc 'A-HJ-NP-Za-km-z2-9' </dev/urandom | head -c 22 > /var/lib/samba/.naslite-password; fi\nchmod 600 /var/lib/samba/.naslite-password\nif ! pdbedit -L 2>/dev/null | grep -q '^naslite:'; then smbpasswd -s -a naslite < /var/lib/samba/.naslite-password; else smbpasswd -s naslite < /var/lib/samba/.naslite-password; fi\ncat > /etc/samba/smb.conf <<'CONF'\n[global]\n   workgroup = WORKGROUP\n   server string = HomeDroid NAS Lite\n   security = user\n   passdb backend = tdbsam\n   map to guest = never\n   server min protocol = SMB2_10\n   server max protocol = SMB3\n   smb ports = 4450\n   disable netbios = yes\n   load printers = no\n   printing = bsd\n   printcap name = /dev/null\n   log file = /var/log/samba/log.%m\n   max log size = 256\n   socket options = TCP_NODELAY\n   smb encrypt = desired\n\n[HOMEDROID_NAS]\n   path = /media/HOMEDROID_NAS\n   browseable = yes\n   read only = no\n   valid users = naslite\n   force user = naslite\n   create mask = 0664\n   directory mask = 0775\n   inherit permissions = yes\nCONF\ntestparm -s /etc/samba/smb.conf >/dev/null",
+    "uninstall": "apk del samba-server samba-common-tools",
+    "data": [
+      "/var/lib/samba",
+      "/etc/samba",
+      "/var/log/samba"
+    ],
+    "services": [
+      {
+        "name": "smbd",
+        "run": [
+          "/usr/sbin/smbd",
+          "--foreground",
+          "--no-process-group",
+          "--configfile=/etc/samba/smb.conf"
+        ],
+        "env": {},
+        "binds": [
+          [
+            "@storage",
+            "/media"
+          ]
+        ]
+      }
+    ],
+    "storage": {
+      "path": "/media",
+      "label": "NAS USB storage",
+      "shared": "HOMEDROID_NAS"
+    },
+    "notice": {
+      "fields": {
+        "username": {
+          "value": "naslite"
+        },
+        "password": {
+          "file": "/var/lib/samba/.naslite-password"
+        }
+      },
+      "text": "Windows 11 SMB share: \\\\\\\\{host}\\\\HOMEDROID_NAS · TCP 4450 · user {username} · password {password}. For Windows 11 24H2 use New-SmbMapping -LocalPath Z: -RemotePath \\\\\\\\{host}\\\\HOMEDROID_NAS -TcpPort 4450."
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "samba-server",
+        "samba-common-tools"
+      ]
+    }
   }
 ]
