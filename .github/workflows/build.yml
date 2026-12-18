@@ -89,6 +89,10 @@ jobs:
           chmod +x gradlew native/*.sh native/tests/*.sh
           native/build-all.sh $ABIS
 
+      # ZIP imports may lose the executable bit; run this even when native binaries come from cache.
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x gradlew
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APKs
