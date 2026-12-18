@@ -136,3 +136,24 @@ test('the Node-RED logo is attributed and its Apache-2.0 license is bundled', ()
   assert.match(fs.readFileSync('app/src/main/assets/module-icons/LICENSES.txt', 'utf8'), /Home Assistant, Node-RED\n=+\n[\s\S]*?Apache License/);
   assert.match(fs.readFileSync('app/src/main/assets/dashboard.html', 'utf8'), /'node-red', 'opencode'/);
 });
+
+test('HomeDroid SMB creates every Samba runtime directory before apk triggers run', () => {
+  const sh = byId['samba-nas'].install;
+  const prepare = sh.indexOf('mkdir -p "$data/private" "$data/lock" "$data/state" "$data/cache" "$data/pid" /var/log/samba');
+  const apk = sh.indexOf('apk add --no-cache samba');
+  assert.ok(prepare >= 0 && apk > prepare, 'runtime directories exist before apk add invokes Samba triggers');
+  for (const dir of ['private', 'lock', 'state', 'cache', 'pid']) assert.ok(sh.includes(`"$data/${dir}"`), dir);
+  const start = sh.slice(sh.indexOf("cat > /usr/local/bin/homedroid-smbd"));
+  assert.match(start, /mkdir -p \/var\/lib\/samba-nas\/private \/var\/lib\/samba-nas\/lock \/var\/lib\/samba-nas\/state \/var\/lib\/samba-nas\/cache \/var\/lib\/samba-nas\/pid/);
+  assert.match(start, /testparm -s "\$conf"/);
+});
+
+test('virtual Chromium is explicitly 64-bit and uses a constrained renderer profile', () => {
+  const a = byId.chromium;
+  assert.deepEqual(a.arches, ['arm64', 'amd64']);
+  assert.match(a.description, /32-bit ARM devices cannot run/);
+  const cli = a.services.find(s => s.name === 'server').env.CHROME_CLI;
+  assert.match(cli, /--renderer-process-limit=1/);
+  assert.match(cli, /--max-old-space-size=384/);
+  assert.match(cli, /--disable-extensions/);
+});
