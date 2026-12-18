@@ -1663,6 +1663,13 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
         <div>
           <h2>SSH keys</h2>
           <div class="card">
+            <div class="pad" style="border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px">
+              <h3 style="margin:0">SSH username and password</h3><div class="hint" id="sshCredentialStatus">Password login is disabled; public keys remain available.</div>
+              <form id="sshCredentialForm" style="display:flex;flex-direction:column;gap:8px">
+                <label class="field">Username<input name="username" minlength="3" maxlength="32" pattern="[A-Za-z][A-Za-z0-9_.-]{2,31}" required autocomplete="username"></label>
+                <label class="field">Password<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label>
+                <button class="btn primary" type="submit">Save SSH credentials</button><button class="btn ghost sm" type="button" id="removeSshCredentials">Disable password login</button>
+              </form></div>
             <div id="keyList"></div>
             <form id="keyForm" class="pad" style="border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px">
               <label class="field">Add a public key<textarea name="key" rows="3" class="mono" required spellcheck="false" placeholder="ssh-ed25519 AAAA… you@laptop"></textarea></label>
@@ -6179,7 +6186,9 @@ function termStop() { const ws = term.ws; term.ws = null; ws?.close(); termState
 function setSeg(b) { $$('button', b.parentElement).forEach(x => x.setAttribute('aria-pressed', x === b)); }
 
 async function renderSsh() {
-  const [keys, sessions, history] = await Promise.all([api('ssh/keys'), api('ssh/sessions'), api('ssh/history')]);
+  const [keys, sessions, history, credentials] = await Promise.all([api('ssh/keys'), api('ssh/sessions'), api('ssh/history'), api('ssh/credentials')]);
+  $('#sshCredentialStatus').textContent = credentials.configured ? 'Password login enabled for ' + credentials.username + '.' : 'Password login is disabled; public keys remain available.';
+  $('#sshCredentialForm').elements.username.value = credentials.username || '';
   $('#sshCmd').textContent = `ssh -p ${sshPort()} ${hostFor()}`;
   setHTML($('#keyList'), keys.map(k => `<div class="item">
       <span class="ficon">${icon('key')}</span>
@@ -6205,6 +6214,8 @@ async function renderSsh() {
   setHTML($('#histList'), h.map(x => `<div class="item"><span class="hint" style="width:110px;flex:none">${x.time ? short.format(x.time * 1000) : ''}</span><span class="mono grow">${esc(x.command)}</span></div>`).join('')
     || `<div class="empty">${icon('history')}<div>No commands yet.</div></div>`);
 }
+$('#sshCredentialForm').onsubmit = async e => { e.preventDefault(); const f=e.target; if (await run(api('ssh/credentials',{method:'POST',body:{username:f.elements.username.value,password:f.elements.password.value}}),'SSH credentials saved')) { f.elements.password.value=''; renderSsh(); } };
+$('#removeSshCredentials').onclick = async () => { if (confirm('Disable SSH password login?')) { await run(api('ssh/credentials',{method:'DELETE'}),'Password login disabled'); renderSsh(); } };
 $('#keyForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
