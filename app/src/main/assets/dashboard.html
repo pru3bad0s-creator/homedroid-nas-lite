@@ -1608,6 +1608,10 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
     </section>
 
     <section data-view="deploys" class="hidden">
+      <div class="card pad" style="margin-bottom:14px">
+        <div class="row" style="gap:8px;align-items:center"><b>SNMP support: Not available yet</b><span class="badge">Not implemented</span></div>
+        <p class="hint" style="margin:8px 0 0">HomeDroid NAS Lite does not currently include an SNMP agent or expose Android host metrics over SNMP. Deployments manage application services; creating a deployment does not enable SNMP/UDP monitoring. This feature is not available without a future dedicated implementation.</p>
+      </div>
       <div class="page-head">
         <div class="grow"><h1>Deployments</h1><div class="sub">Web apps from Git, built and run on the phone: Node.js, Python and static sites.</div></div>
         <button class="btn primary" data-act="newDeploy"><svg class="i"><use href="#i-plus"/></svg>New deployment</button>
