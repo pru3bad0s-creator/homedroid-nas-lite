@@ -28,6 +28,7 @@ class Paths(ctx: Context) {
     val caddyDir = File(etc, "Caddyfile.d")
     val hostKey = File(etc, "ssh_host_ed25519_key")
     val authorizedKeys = File(home, ".ssh/authorized_keys")
+    val sshPasswordFile = File(etc, "ssh-password")
     /** One JSON line per SSH or web terminal session, written by sshd. */
     val sessionLog = File(logs, "ssh-sessions.jsonl")
     /** Commands typed in the phone's shell ("<unix time> <command>"), see [writeShellRc]. */
