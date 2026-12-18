@@ -1487,7 +1487,7 @@
     "id": "chromium",
     "name": "Chromium Browser",
     "description": "A virtual browser desktop hosted by HomeDroid. Open it from any device on your local network; settings and browser profile persist.",
-    "port": 3000,
+    "port": 3002,
     "size": "≈ 700 MB",
     "arches": [
       "arm64",
@@ -1510,7 +1510,9 @@
           "TZ": "America/Lima",
           "CUSTOM_USER": "homedroid",
           "PASSWORD": "{{secret}}",
-          "CHROME_CLI": "--disable-dev-shm-usage --disable-gpu"
+          "CHROME_CLI": "--disable-dev-shm-usage --disable-gpu",
+          "CUSTOM_PORT": "3002",
+          "CUSTOM_HTTPS_PORT": "3003"
         },
         "binds": [
           [
