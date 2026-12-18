@@ -30,11 +30,6 @@
     "cpu": "low",
     "note": "Checks the battery once a minute and sends one request when the plug has to switch."
   },
-  "repeater": {
-    "ram": "10–30 MB",
-    "cpu": "medium",
-    "note": "Grows with the traffic of the devices on its network."
-  },
   "network": {
     "ram": "about 5 MB",
     "cpu": "low",
