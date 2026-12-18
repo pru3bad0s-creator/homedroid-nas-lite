@@ -1483,7 +1483,7 @@
   {
     "id": "chromium",
     "name": "Chromium Browser Lite",
-    "description": "Low-memory virtual Chromium desktop for HomeDroid. Tuned for low-RAM devices with a 96 MB V8 heap cap and one renderer; target is under 200 MB where pages permit, but total RSS is not guaranteed. Open on your LAN at port 3002. Requires 64-bit ARM (arm64) or x86-64; 32-bit ARM is unsupported.",
+    "description": "Chromium virtual Lite de bajo consumo. Objetivo inferior a 200 MB en páginas ligeras; no es un límite RSS garantizado. Perfil de baja memoria, un solo renderer y heap V8 limitado a 96 MB. Acceso LAN por puerto 3002. Compatible únicamente con ARM64 (arm64) y x86-64; ARM de 32 bits no está soportado.",
     "port": 3002,
     "size": "≈ 700 MB image; runtime memory optimized",
     "arches": [
