@@ -10,7 +10,7 @@ const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../app/src/main
 const withFields = catalog.filter(a => a.notice?.fields);
 
 test('credential apps declare file-backed notice fields', () => {
-  assert.deepEqual(withFields.map(a => a.id).sort(), ['adguard', 'aria2', 'qbittorrent', 'samba-nas', 'stalwart', 'syncthing']);
+  assert.deepEqual(withFields.map(a => a.id).sort(), ['adguard', 'aria2', 'chromium', 'qbittorrent', 'samba-nas', 'stalwart', 'syncthing']);
   for (const a of withFields) {
     assert.equal(a.notice.pattern, undefined, `${a.id}: no log pattern alongside fields`);
     for (const [n, f] of Object.entries(a.notice.fields)) {
