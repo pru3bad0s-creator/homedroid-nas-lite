@@ -1062,3 +1062,21 @@ under the [GNU General Public License v3.0](LICENSE). Bundled components keep th
 licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). The earlier media walkthrough uses Blender
 Foundation open movies (*Sintel*, *Big Buck Bunny*, *Elephants Dream*, *Tears of Steel*),
 © Blender Foundation, [CC BY](https://creativecommons.org/licenses/by/3.0/).
+
+
+# HomeDroid NAS Lite (prueba Xiaomi Mi Box S)
+
+Esta rama limita el catálogo instalable a aria2 HTTP/HTTPS y conserva HomeDroid Core, panel web, gestión de almacenamiento y SSH/SFTP. Se excluyen del catálogo Jellyfin, Immich, qBittorrent, Radarr, Sonarr, Prowlarr, Home Assistant, Mosquitto y otros módulos pesados.
+
+## Almacenamiento USB
+Al seleccionar un volumen externo, HomeDroid intenta crear `HOMEDROID_NAS/` con `Shared/Documents`, `Shared/Pictures`, `Shared/Videos`, `Downloads/Active`, `Downloads/Completed`, `Downloads/Temporary`, `Private` y `Backups`. La creación se valida por permisos reales del volumen; si Android no concede escritura, no se debe asumir que el disco está disponible. En versiones antiguas puede aplicar el límite del directorio privado de la app.
+
+aria2 guarda descargas en `HOMEDROID_NAS/Downloads/Completed`. SSH/SFTP mantiene el puerto configurado en HomeDroid (8022 por defecto). Desde SSH: `download https://servidor/archivo` o `download http://servidor/archivo`.
+
+## Límites de esta compilación
+- SMB/CIFS **no está implementado**: no se expone como funcional. Android sin root no ofrece una vía universal para escuchar TCP/445; requiere una implementación compatible y pruebas en el Mi Box.
+- BitTorrent, DHT, PEX, LPD y puertos entrantes de aria2 están deshabilitados; el helper acepta solo URLs HTTP/HTTPS.
+- Leanback queda declarado como launcher y el touchscreen es opcional. La navegación completa con D-pad requiere validación física.
+
+## APK de prueba
+El workflow `.github/workflows/build.yml` compila APK ARM64/ARMv7 y publica el artefacto de Actions. Si no se configuran secretos de firma, CI usa la clave debug: sirve para instalación limpia, pero no actualiza una instalación firmada con otra clave.
