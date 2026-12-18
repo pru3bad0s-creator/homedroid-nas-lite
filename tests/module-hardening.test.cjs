@@ -199,3 +199,12 @@ test('Video Player Lite uses browser-native playback without server transcoding'
   assert.match(v.description, /no server-side transcoding/i);
   assert.doesNotMatch(v.install, /ffmpeg|transcod/i);
 });
+
+test('Video Player Lite exposes only the shared Videos folder through an alias', () => {
+  const sh = byId.lighttpd.install;
+  assert.match(sh, /mod_alias/);
+  assert.match(sh, /alias.url =/);
+  assert.match(sh, /HOMEDROID_NAS\/Shared\/Videos/);
+  assert.match(sh, /Choose a file under \/videos\//);
+  assert.doesNotMatch(sh, /server.document-root = "\/media"/);
+});
