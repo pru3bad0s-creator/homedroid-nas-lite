@@ -32,7 +32,7 @@ If WinFsp is not installed by the package, install the latest WinFsp release sep
 
 ### 3. Configure the SSH key
 
-SSHFS-Win uses the Windows OpenSSH key configuration. If the key is not the default key, add a host entry to `%USERPROFILE%\\.ssh\\config`:
+SSHFS-Win uses the Windows OpenSSH key configuration. If the key is not the default key, add a host entry to `%USERPROFILE%\.ssh\config`:
 
 ```sshconfig
 Host homedroid-nas
