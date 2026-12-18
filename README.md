@@ -1066,15 +1066,15 @@ Foundation open movies (*Sintel*, *Big Buck Bunny*, *Elephants Dream*, *Tears of
 
 # HomeDroid NAS Lite (prueba Xiaomi Mi Box S)
 
-Esta rama limita el catálogo instalable a aria2 HTTP/HTTPS y conserva HomeDroid Core, panel web, gestión de almacenamiento y SSH/SFTP. Se excluyen del catálogo Jellyfin, Immich, qBittorrent, Radarr, Sonarr, Prowlarr, Home Assistant, Mosquitto y otros módulos pesados.
+Esta rama conserva HomeDroid Core, panel web, gestión de almacenamiento, SSH/SFTP, aria2 HTTP/HTTPS y añade el módulo integrado HomeDroid SMB NAS (Samba SMB 2/3) para compartir `HOMEDROID_NAS` con Windows 11. Se excluyen del perfil ligero Jellyfin, Immich, qBittorrent, Radarr, Sonarr, Prowlarr, Home Assistant, Mosquitto y otros módulos pesados.
 
 ## Almacenamiento USB
 Al seleccionar un volumen externo, HomeDroid intenta crear `HOMEDROID_NAS/` con `Shared/Documents`, `Shared/Pictures`, `Shared/Videos`, `Downloads/Active`, `Downloads/Completed`, `Downloads/Temporary`, `Private` y `Backups`. La creación se valida por permisos reales del volumen; si Android no concede escritura, no se debe asumir que el disco está disponible. En versiones antiguas puede aplicar el límite del directorio privado de la app.
 
-aria2 guarda descargas en `HOMEDROID_NAS/Downloads/Completed`. SSH/SFTP mantiene el puerto configurado en HomeDroid (8022 por defecto). Desde SSH: `download https://servidor/archivo` o `download http://servidor/archivo`.
+aria2 guarda descargas en `HOMEDROID_NAS/Downloads/Completed`. SSH/SFTP mantiene el puerto configurado en HomeDroid (8022 por defecto) y ahora permite gestionar usuario/contraseña desde Terminal & SSH; también conserva autenticación por clave pública. SMB usa TCP/4450. Desde SSH: `download https://servidor/archivo` o `download http://servidor/archivo`.
 
-## Límites de esta compilación
-- SMB/CIFS **no está implementado**: no se expone como funcional. En Android estándar sin root, la app no puede asumir permiso para escuchar TCP/445. Para acceder desde Windows 11 sin root, consulta [Acceso desde Windows 11 mediante SSHFS-Win](docs/guides/windows-11-nas-access.md): monta el SFTP existente (TCP/8022) como unidad en «Este equipo». Esto no equivale a descubrimiento SMB en «Red».
+Estimación del módulo SMB: 25–45 MB de RAM en reposo (estimación orientativa; las transferencias dependen de Wi-Fi y USB).\n\n## Límites de esta compilación
+- SMB se ofrece como módulo integrado HomeDroid SMB NAS con Samba SMB2/3 en TCP/4450 (puerto no privilegiado). En Windows 11 24H2 o posterior, asigna una unidad con `New-SmbMapping -LocalPath Z: -RemotePath \\\\IP_DE_LA_MI_BOX\\HOMEDROID_NAS -TcpPort 4450`. La aparición automática en «Red» depende del descubrimiento WS-Discovery del cliente y aún debe comprobarse en hardware; el acceso UNC/mapeo es la validación primaria.
 - BitTorrent, DHT, PEX, LPD y puertos entrantes de aria2 están deshabilitados; el helper acepta solo URLs HTTP/HTTPS.
 - Leanback queda declarado como launcher y el touchscreen es opcional. La navegación completa con D-pad requiere validación física.
 
