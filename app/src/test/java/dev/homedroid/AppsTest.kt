@@ -8,13 +8,25 @@ class AppsTest {
     @Test fun parsesRealCatalogWithValidUpdateSpecs() {
         val file = listOf(File("src/main/assets/apps.json"), File("app/src/main/assets/apps.json")).first(File::isFile)
         val catalog = Apps.parse(file.readText())
-        assertEquals(25, catalog.size)
+        assertEquals(26, catalog.size)
 
         val byId = catalog.associateBy { it.id }
         assertEquals("apk", byId.getValue("jellyfin").update.kind)
         assertEquals(listOf("jellyfin", "jellyfin-web", "jellyfin-ffmpeg", "fontconfig", "font-dejavu", "harfbuzz"), byId.getValue("jellyfin").update.packages)
         assertEquals("apk", byId.getValue("qbittorrent").update.kind)
         assertEquals("apk", byId.getValue("adguard").update.kind)
+
+        val samba = byId.getValue("samba")
+        assertEquals(4450, samba.port)
+        assertEquals("apk", samba.update.kind)
+        assertEquals(listOf("samba-server", "samba-common-tools"), samba.update.packages)
+        assertEquals("nasuser", samba.connection?.username)
+        assertEquals("@data/credentials/password", samba.connection?.passwordPath)
+        val smbServer = samba.services.single()
+        assertEquals("{{secret}}", smbServer.env["NAS_PASSWORD"])
+        assertTrue(smbServer.run!!.single().contains("smb ports = 4450"))
+        assertTrue(smbServer.run.single().contains("server min protocol = SMB2_10"))
+        assertEquals(mapOf("@storage" to "/media", "@data/samba" to "/var/lib/samba", "@data/credentials" to "/credentials"), smbServer.binds.toMap())
 
         val aria2 = byId.getValue("aria2")
         assertEquals(6800, aria2.port)

@@ -92,7 +92,7 @@ class AppDef(
 
 /** The app directory: what can be installed, and what is. */
 class Apps(ctx: Context, private val paths: Paths) {
-    val catalog: List<AppDef> = ctx.assets.open("apps.json").bufferedReader().use { parse(it.readText()) }.filter { it.id == "aria2" }
+    val catalog: List<AppDef> = ctx.assets.open("apps.json").bufferedReader().use { parse(it.readText()) }.filter { it.id in setOf("aria2", "samba") }
 
     private val dir = File(paths.root, "apps").also { it.mkdirs() }
 

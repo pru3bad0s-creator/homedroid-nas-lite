@@ -1442,5 +1442,67 @@
         "samba-common-tools"
       ]
     }
+  },
+  {
+    "id": "samba",
+    "name": "SMB NAS",
+    "description": "Share HOMEDROID_NAS with Windows 11 over SMB 2/3 on TCP 4450. Windows 11 24H2+ can map the alternate port as a drive.",
+    "port": 4450,
+    "size": "≈ 15 MB",
+    "arches": [
+      "arm64",
+      "armv7",
+      "amd64"
+    ],
+    "install": "apk add --no-cache samba-server samba-common-tools\nmkdir -p /var/lib/samba/private /var/cache/samba /run/samba /var/log/samba",
+    "uninstall": "true",
+    "data": [
+      "var/lib/samba"
+    ],
+    "run": [],
+    "env": {},
+    "storage": {
+      "path": "/media",
+      "label": "NAS share storage"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "samba-server",
+        "samba-common-tools"
+      ]
+    },
+    "connection": {
+      "username": "nasuser",
+      "passwordFile": "@data/credentials/password"
+    },
+    "services": [
+      {
+        "name": "server",
+        "run": [
+          "/bin/sh",
+          "-ec",
+          "set -eu\nNAS_USER=\"${NAS_USER:-nasuser}\"\n: \"${NAS_PASSWORD:?NAS_PASSWORD is required}\"\nmkdir -p /media/HOMEDROID_NAS/Shared/Documents /media/HOMEDROID_NAS/Shared/Pictures /media/HOMEDROID_NAS/Shared/Videos /media/HOMEDROID_NAS/Downloads/Active /media/HOMEDROID_NAS/Downloads/Completed /media/HOMEDROID_NAS/Downloads/Temporary /media/HOMEDROID_NAS/Private /media/HOMEDROID_NAS/Backups\nmkdir -p /var/lib/samba/private /var/cache/samba /run/samba /var/log/samba /credentials\nchmod 700 /credentials\nadduser -D -H -s /sbin/nologin \"$NAS_USER\" 2>/dev/null || true\nprintf \"%s\" \"$NAS_PASSWORD\" > /credentials/password\nchmod 600 /credentials/password\nif pdbedit -L -u \"$NAS_USER\" >/dev/null 2>&1; then printf \"%s\\n%s\\n\" \"$NAS_PASSWORD\" \"$NAS_PASSWORD\" | smbpasswd -s \"$NAS_USER\"; else printf \"%s\\n%s\\n\" \"$NAS_PASSWORD\" \"$NAS_PASSWORD\" | smbpasswd -s -a \"$NAS_USER\"; fi\ncat > /etc/samba/smb.conf <<'SMBCONF'\n[global]\n   workgroup = WORKGROUP\n   server string = HomeDroid NAS Lite\n   netbios name = HOMEDROID\n   security = user\n   map to guest = never\n   server min protocol = SMB2_10\n   server max protocol = SMB3\n   smb ports = 4450\n   disable netbios = yes\n   hosts allow = 127. 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16\n   load printers = no\n   printing = bsd\n   printcap name = /dev/null\n   log file = /var/log/samba/log.%m\n   max log size = 500\n[HOMEDROID_NAS]\n   path = /media/HOMEDROID_NAS\n   browseable = yes\n   read only = no\n   guest ok = no\n   valid users = nasuser\n   force user = root\n   create mask = 0660\n   directory mask = 0770\nSMBCONF\ntestparm -s /etc/samba/smb.conf >/dev/null\nexec smbd -F --no-process-group -s /etc/samba/smb.conf --debug-stdout"
+        ],
+        "env": {
+          "NAS_USER": "nasuser",
+          "NAS_PASSWORD": "{{secret}}"
+        },
+        "binds": [
+          [
+            "@storage",
+            "/media"
+          ],
+          [
+            "@data/samba",
+            "/var/lib/samba"
+          ],
+          [
+            "@data/credentials",
+            "/credentials"
+          ]
+        ]
+      }
+    ]
   }
 ]
