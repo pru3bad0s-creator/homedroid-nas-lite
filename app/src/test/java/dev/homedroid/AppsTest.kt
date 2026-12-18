@@ -18,6 +18,7 @@ class AppsTest {
 
         val samba = byId.getValue("samba")
         assertEquals(4450, samba.port)
+        assertFalse(samba.openable)
         assertEquals("apk", samba.update.kind)
         assertEquals(listOf("samba-server", "samba-common-tools"), samba.update.packages)
         assertEquals("nasuser", samba.connection?.username)
