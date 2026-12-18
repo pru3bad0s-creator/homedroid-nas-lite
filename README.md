@@ -318,6 +318,8 @@ each module card, and the phone app on each app.
 | YTPTube | 135–400 MB | medium | Mostly idle between downloads; downloading, merging and converting with ffmpeg keep a core busy while a video is processed. |
 | opencode | 340–600 MB | medium | Mostly idle between requests; while the agent builds or indexes a project or runs commands, CPU and memory use rise. |
 | BrightBean Studio | 220–450 MB | medium | PostgreSQL, Gunicorn and the background worker stay resident; processing uploaded media and scheduled posts uses more CPU briefly. |
+| Lighttpd | 5–15 MB | low | Serves static files with a small footprint; CPU use follows web traffic. |
+| Rsync | 5–15 MB | low | Idle use is small; CPU rises while syncing large file trees. |
 | Chromium Browser | 500–900 MB | high | Start only while browsing; open tabs and video can use several hundred MB and keep CPU busy. |
 
 Homedroid itself takes about 75 MB. As a rule of thumb, a phone with 3 GB of RAM runs the file
