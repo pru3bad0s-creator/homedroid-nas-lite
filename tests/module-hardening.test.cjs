@@ -157,3 +157,21 @@ test('virtual Chromium is explicitly 64-bit and uses a constrained renderer prof
   assert.match(cli, /--max-old-space-size=384/);
   assert.match(cli, /--disable-extensions/);
 });
+
+test('NAS Lite exposes only the lightweight web and read-only rsync services on unprivileged ports', () => {
+  const source = fs.readFileSync('app/src/main/java/dev/homedroid/Apps.kt', 'utf8');
+  assert.match(source, /"lighttpd", "rsync"/, 'both evaluated low-footprint services are included in the Lite catalog');
+  const web = byId.lighttpd;
+  assert.equal(web.port, 8088);
+  assert.match(web.install, /server\.port = 8088/);
+  assert.match(web.install, /dir-listing\.activate = "enable"/);
+  assert.ok(web.size.includes('8 MB'));
+  const sync = byId.rsync;
+  assert.equal(sync.port, 8873, '873 is privileged on Android and must not be used without root');
+  assert.match(sync.install, /^apk add --no-cache rsync/m);
+  assert.match(sync.install, /^port = 8873$/m);
+  assert.match(sync.install, /^read only = true$/m);
+  assert.match(sync.description, /TCP 8873/);
+  assert.doesNotMatch(sync.install, /^port = 873$/m);
+  assert.ok(sync.size.includes('3 MB'));
+});
