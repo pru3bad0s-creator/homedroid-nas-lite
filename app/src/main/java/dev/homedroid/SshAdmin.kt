@@ -58,7 +58,7 @@ class SshAdmin(private val paths: Paths, private val alpine: Alpine) {
         val spec = PBEKeySpec(password.toCharArray(), salt, 210000, 256)
         val hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         spec.clearPassword()
-        writePassword("$"+"{username}:"+Base64.getEncoder().encodeToString(salt)+":"+Base64.getEncoder().encodeToString(hash)+"\n")
+        writePassword(username+":"+Base64.getEncoder().encodeToString(salt)+":"+Base64.getEncoder().encodeToString(hash)+"\n")
         return Response.json(JSONObject().put("configured", true).put("username", username))
     }
 
