@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest a change to Homedroid itself. Request new apps in Discussions → Module requests
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Homedroid to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
