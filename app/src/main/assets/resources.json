@@ -169,5 +169,15 @@
     "ram": "500–900 MB",
     "cpu": "high",
     "note": "A remote Chromium desktop. Start it only while browsing; tabs and video can use several hundred MB and keep CPU busy."
+  },
+  "lighttpd": {
+    "ram": "5–15 MB",
+    "cpu": "low",
+    "note": "Serves static files with a small footprint; CPU use follows web traffic."
+  },
+  "rsync": {
+    "ram": "5–15 MB",
+    "cpu": "low",
+    "note": "Idle use is small; CPU rises while syncing large file trees."
   }
 }
