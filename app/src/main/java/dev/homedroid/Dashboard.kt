@@ -49,10 +49,18 @@ class Dashboard(private val ctx: Context) {
     private val directShare = DirectShare(lanNetworks = ::shareNetworks)
 
     fun start() {
+        // NAS Lite excludes phone-only extras and public Cloudflare tunnelling.
+        cfg.cameraEnabled = false
+        cfg.cameraArmed = false
+        cfg.irEnabled = false
+        cfg.solverEnabled = false
+        cfg.tunnelToken = ""
+        cfg.setDisabled("tunnel", true)
+        CameraService.stop(ctx)
+        solver.stop()
         http.start()
         phoneInstance = this
         ai.start()
-        solver.start()
         routines.start()
         batteryGuard.start()
         domains.start()
@@ -503,10 +511,6 @@ class Dashboard(private val ctx: Context) {
             o.put("services", jsonArray(a.serviceNames))
             appState(o, a)
         })
-        core.put(JSONObject().put("id", "camera").put("name", "IPCam")
-            .put("description", "Remote photos, video, flash, microphone and speaker announcements. Enable access in the phone app.")
-            .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.cameraEnabled)
-            .put("state", if (CameraService.instance != null) "ready" else "needs phone setup"))
         core.put(JSONObject().put("id", "ai").put("name", "AI")
             .put("description", "Chat and an OpenAI-compatible API for your other apps, with models on this phone or cloud services you connect.")
             .put("port", AiCore.PORT).put("kind", "core").put("installed", true).put("enabled", ai.cfg.enabled)
@@ -515,20 +519,10 @@ class Dashboard(private val ctx: Context) {
             .put("description", "Wake computers at home from anywhere: the phone sends the magic packet on your network.")
             .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.wolEnabled)
             .put("state", if (cfg.wolEnabled) "ready" else "stopped"))
-        val irAvailable = ir.available
-        core.put(JSONObject().put("id", "ir").put("name", "IR blaster")
-            .put("description", "Send infrared codes from this phone's own emitter, for example from Home Assistant automations. Only on phones with an IR emitter.")
-            .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.irEnabled && irAvailable).put("available", irAvailable)
-            .put("state", if (!irAvailable) "no IR emitter" else if (cfg.irEnabled) "ready" else "stopped"))
         core.put(JSONObject().put("id", "battery").put("name", "Battery guard")
             .put("description", "For a phone that stays plugged in: switches a smart plug so the battery stays between two levels instead of sitting at 100%.")
             .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.batteryGuardEnabled)
             .put("state", if (cfg.batteryGuardEnabled) "ready" else "stopped"))
-        core.put(JSONObject().put("id", "solver").put("name", "Cloudflare solver")
-            .put("description", "Passes Cloudflare's browser checks for Prowlarr with this phone's own WebView, so indexers behind them work. A FlareSolverr stand-in that only this phone can reach; Prowlarr and its indexers are connected to it for you.")
-            .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.solverEnabled)
-            .put("state", if (solver.running) "running" else "stopped")
-            .put("notice", solver.lastError?.let { "The last check failed: $it" }))
         core.put(JSONObject().put("id", "repeater").put("name", "Wi-Fi repeater")
             .put("description", "Share this phone's internet over its own Wi-Fi network (Wi-Fi Direct) through built-in HTTP and SOCKS5 proxies. No root; devices set a proxy.")
             .put("port", RepeaterCore.HTTP_PORT).put("kind", "core").put("installed", true).put("enabled", cfg.repeaterEnabled)
@@ -837,19 +831,6 @@ class Dashboard(private val ctx: Context) {
             if (action !in setOf("enable", "disable")) return Response.error(400, "Network tools can only be turned on or off")
             return network.enable(action == "enable")
         }
-        if (id == "camera") {
-            if (action !in setOf("enable", "disable")) return Response.error(400, "IPCam can only be enabled or disabled")
-            cfg.cameraEnabled = action == "enable"
-            if (!cfg.cameraEnabled) {
-                cfg.cameraArmed = false
-                CameraService.stop(ctx)
-            }
-            return Response.ok()
-        }
-        if (id == "ir") {
-            if (action !in setOf("enable", "disable")) return Response.error(400, "The IR blaster can only be turned on or off")
-            return ir.setEnabled(action == "enable")?.let { Response.error(409, it) } ?: Response.ok()
-        }
         if (id == "battery") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "Battery guard can only be turned on or off")
             batteryGuard.setEnabled(action == "enable")
@@ -863,12 +844,6 @@ class Dashboard(private val ctx: Context) {
         if (id == "repeater") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "The Wi-Fi repeater can only be turned on or off")
             return repeater.setEnabled(action == "enable")?.let { Response.error(409, it) } ?: Response.ok()
-        }
-        if (id == "solver") {
-            if (action !in setOf("enable", "disable")) return Response.error(400, "The Cloudflare solver can only be turned on or off")
-            cfg.solverEnabled = action == "enable"
-            if (cfg.solverEnabled) solver.start() else solver.stop()
-            return Response.ok()
         }
         if (id == "ai") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "AI can only be turned on or off")
@@ -1027,7 +1002,6 @@ class Dashboard(private val ctx: Context) {
     private fun coreEnabled(id: String) = when (id) {
         "ssh" -> cfg.sshEnabled
         "web" -> cfg.webEnabled
-        "tunnel" -> cfg.tunnelToken.isNotEmpty() && !cfg.isDisabled("tunnel")
         "tailscale" -> cfg.tailscaleEnabled
         else -> false
     }
@@ -1037,12 +1011,6 @@ class Dashboard(private val ctx: Context) {
         when (id) {
             "ssh" -> cfg.sshEnabled = on
             "web" -> cfg.webEnabled = on
-            "tunnel" -> {
-                val token = r.json().optString("token").trim()
-                if (token.isNotEmpty()) cfg.tunnelToken = token
-                if (on && cfg.tunnelToken.isEmpty()) return Response.error(400, "a tunnel token is needed")
-                cfg.setDisabled("tunnel", !on)
-            }
             "tailscale" -> {
                 if (on) saveTailscale(r.json())?.let { return it }
                 cfg.tailscaleEnabled = on
@@ -1382,7 +1350,6 @@ class Dashboard(private val ctx: Context) {
         private val CORE = listOf(
             Core("ssh", "SSH & SFTP", "Shell and file transfer, public-key login only.", Config.DEFAULT_SSH_PORT, "sshd"),
             Core("web", "Web hosting", "Caddy web server for ~/www and deployed sites.", 8080, "caddy"),
-            Core("tunnel", "Cloudflare Tunnel", "Publishes services on the internet, no port forwarding.", 0, "cloudflared"),
             Core("tailscale", "Tailscale", "Private access from your own devices, anywhere. No VPN slot or root needed.", 0, "tailscaled"),
         )
     }
