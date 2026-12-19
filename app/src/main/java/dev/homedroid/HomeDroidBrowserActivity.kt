@@ -152,7 +152,7 @@ class HomeDroidBrowserActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::browser.isInitialized) {
-            WebView.resumeTimers()
+            browser.resumeTimers()
             browser.onResume()
         }
     }
@@ -160,7 +160,7 @@ class HomeDroidBrowserActivity : Activity() {
     override fun onPause() {
         if (::browser.isInitialized) {
             browser.onPause()
-            WebView.pauseTimers()
+            browser.pauseTimers()
         }
         super.onPause()
     }
