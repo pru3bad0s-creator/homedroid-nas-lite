@@ -23,7 +23,7 @@ class HomeLiteActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(8, 12, 8, 24)
         })
-        addAction(root, "Browser Lite") { startActivity(Intent(this, BrowserLiteActivity::class.java)) }
+        addAction(root, "HomeDroid Browser Lite") { startActivity(Intent(this, HomeDroidBrowserActivity::class.java)) }
         addAction(root, "Video Player Lite") { startActivity(Intent(this, VideoLiteActivity::class.java)) }
         addAction(root, "HomeDroid Dashboard") { startActivity(Intent(this, MainActivity::class.java)) }
         addAction(root, "Apps & Services") { startActivity(Intent(this, AppsActivity::class.java)) }
