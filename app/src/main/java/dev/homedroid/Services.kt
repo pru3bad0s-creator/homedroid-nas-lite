@@ -74,7 +74,7 @@ object Services {
                     p.exe("sshd"),
                     "-listen", if (c.sshEnabled) ":${c.sshPort}" else "127.0.0.1:0",
                     "-hostkey", p.hostKey.path,
-                    "-authorized-keys", p.authorizedKeys.path,
+                    "-authorized-keys", p.authorizedKeys.path, "-password-file", p.sshPasswordFile.path,
                     "-home", p.home.path,
                 ) + LogStoreCore.sshdSessionLogArgs(p.sessionLog.path, c.memoryOnlyLogs) + listOf(
                     "-terminal-listen", "127.0.0.1:${Terminal.port(c.sshPort)}",
@@ -87,14 +87,6 @@ object Services {
                 "caddy",
                 CaddyConfigCore.launch(p.caddyAdminSocket.path, listOf(p.exe("caddy"), "run", "--config", p.caddyfile.path, "--adapter", "caddyfile")),
                 CaddyConfigCore.env(p.caddyAdminSocket.path),
-            )
-        )
-        if (c.tunnelToken.isNotEmpty() && !c.isDisabled("tunnel")) add(
-            // Token goes through the environment so it doesn't show up in `ps`.
-            Spec(
-                "cloudflared",
-                listOf(p.exe("cloudflared"), "tunnel", "--no-autoupdate", "run"),
-                mapOf("TUNNEL_TOKEN" to c.tunnelToken),
             )
         )
         if (c.tailscaleEnabled) add(Tailscale(p, c).spec())

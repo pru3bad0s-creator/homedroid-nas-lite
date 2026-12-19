@@ -42,10 +42,10 @@ object RootCore {
 
     /** What the status shows, from whether `su` was found, the user's switch and the last grant attempt (null: none yet). */
     fun state(suFound: Boolean, enabled: Boolean, granted: Boolean?): State = when {
+        granted == false -> State.DENIED
         !enabled -> if (suFound) State.OFF else State.UNAVAILABLE
-        granted == null -> State.PENDING
-        granted -> State.GRANTED
-        else -> State.DENIED
+        granted == null -> if (suFound) State.PENDING else State.UNAVAILABLE
+        else -> State.GRANTED
     }
 
     /** Whether `id` output says uid 0, e.g. "uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0". */

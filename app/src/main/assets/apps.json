@@ -137,7 +137,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/qbittorrent/.homedroid-webui"}
+        "password": {
+          "file": "/var/lib/qbittorrent/.homedroid-webui"
+        }
       },
       "text": "Web UI login: admin / {password} (also used by the torrent command, Radarr, Sonarr and Prowlarr; if you change it in Tools → Options → Web UI, update those too)"
     },
@@ -150,13 +152,13 @@
   },
   {
     "id": "aria2",
-    "name": "aria2",
-    "description": "Lightweight torrent client, about 10 MB of memory: an alternative to qBittorrent with no web page of its own. Downloads go to the media library's Downloads folder and seed to a ratio of 1. Radarr, Sonarr and Prowlarr use it through its RPC on port 6800; add from SSH: torrent 'magnet:?…'",
+    "name": "aria2 HTTP/HTTPS",
+    "description": "Lightweight HTTP/HTTPS downloader for NAS Lite. BitTorrent and peer networking are disabled. Downloads are stored in HOMEDROID_NAS/Downloads/Completed. From SSH: download https://server/file",
     "port": 6800,
     "openable": false,
     "size": "≈ 5 MB",
-    "install": "apk add --no-cache aria2 curl jq\nmkdir -p /media/Downloads /var/lib/aria2\ntouch /var/lib/aria2/session\n# Only on first install, so the user's own settings and RPC secret are kept.\nif [ ! -e /var/lib/aria2/aria2.conf ]; then\n  secret=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \\n')\n  cat > /var/lib/aria2/aria2.conf <<CONF\ndir=/media/Downloads\ncontinue=true\n# Preallocating is slow on phone storage and pointless on flash.\nfile-allocation=none\ndisk-cache=16M\nmax-concurrent-downloads=3\n# Unfinished downloads come back after a restart.\ninput-file=/var/lib/aria2/session\nsave-session=/var/lib/aria2/session\nsave-session-interval=60\n# JSON-RPC and XML-RPC at /jsonrpc and /rpc, on this phone only: Radarr, Sonarr and Prowlarr connect from\n# inside it, and anyone with the secret could run commands through aria2's hooks. Set rpc-listen-all=true\n# here yourself to reach it from another device (over plain http the secret can be read on the network).\nenable-rpc=true\nrpc-listen-all=false\nrpc-listen-port=6800\nrpc-secret=$secret\nenable-dht=true\ndht-file-path=/var/lib/aria2/dht.dat\nenable-peer-exchange=true\nlisten-port=6881-6889\ndht-listen-port=6881-6889\nbt-max-peers=50\nbt-save-metadata=true\nbt-load-saved-metadata=true\n# Seeds each torrent until it has uploaded as much as it downloaded.\nseed-ratio=1.0\nconsole-log-level=warn\nsummary-interval=0\nCONF\nfi\ncat > /usr/local/bin/homedroid-aria2 <<'SH'\n#!/bin/sh\n# Starts aria2 for Homedroid. The secret is never printed (logs are exported): the module card reads it from aria2.conf.\nexec aria2c --conf-path=/var/lib/aria2/aria2.conf\nSH\nchmod +x /usr/local/bin/homedroid-aria2\n# The torrent helper talks to aria2, unless qBittorrent is installed and already provides it.\nif [ ! -x /usr/bin/qbittorrent-nox ]; then\n  cat > /usr/local/bin/torrent <<'SH'\n#!/bin/sh\n# torrent <magnet or .torrent URL>...   add to aria2\n# torrent list                          show progress\n# Written by Homedroid's aria2 module.\ntok=\"token:$(sed -n 's/^rpc-secret=//p' /var/lib/aria2/aria2.conf)\"\nrpc() { # method [params as a jq array, after the token]\n  jq -nc --arg t \"$tok\" --arg m \"$1\" --argjson p \"${2:-[]}\" '{jsonrpc: \"2.0\", id: \"torrent\", method: $m, params: ([$t] + $p)}' |\n    curl -fsS --data-binary @- http://127.0.0.1:6800/jsonrpc\n}\nif ! rpc aria2.getVersion >/dev/null 2>&1; then\n  echo 'aria2 is not running: start the server in the Homedroid app.' >&2; exit 1\nfi\ncase $1 in\n''|-h|--help) sed -n '2,3s/^# //p' \"$0\"; exit 2 ;;\nlist)\n  # A magnet's metadata download is followed by the real one; only the real one is listed.\n  for m in aria2.tellActive 'aria2.tellWaiting [0,1000]' 'aria2.tellStopped [0,1000]'; do\n    set -- $m; rpc \"$1\" \"${2:-[]}\"\n  done | jq -r '.result[] | select((.followedBy // []) == []) | (.totalLength | tonumber) as $t\n    | \"\\(if $t > 0 then (.completedLength | tonumber) * 100 / $t | floor else 0 end)%\\t\\(.status)\\t\\(.bittorrent.info.name // (.files[0].path | split(\"/\") | last))\"'\n  exit ;;\nesac\nfor link do\n  rpc aria2.addUri \"$(jq -nc --arg l \"$link\" '[[$l]]')\" >/dev/null && echo \"Added: $link\"\ndone\nSH\n  chmod +x /usr/local/bin/torrent\nfi\n# Torrent downloads show up in Jellyfin: a \"Downloads\" library (mixed movies and shows,\n# watched for new files) once Jellyfin and a torrent client are installed. Only once, so a user who\n# removes the library in Jellyfin keeps it removed.\nif [ -x /usr/bin/jellyfin ] && { [ -x /usr/bin/qbittorrent-nox ] || [ -x /usr/bin/aria2c ]; } && [ ! -e /var/lib/jellyfin/.downloads-library ]; then\n  mkdir -p /media/Downloads /var/lib/jellyfin/root/default/Downloads\n  cd /var/lib/jellyfin/root/default/Downloads\n  printf /media/Downloads > Downloads.mblink\n  cat > options.xml <<'XML'\n<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<LibraryOptions xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n  <Enabled>true</Enabled>\n  <EnablePhotos>true</EnablePhotos>\n  <EnableRealtimeMonitor>true</EnableRealtimeMonitor>\n  <EnableLUFSScan>false</EnableLUFSScan>\n  <EnableChapterImageExtraction>false</EnableChapterImageExtraction>\n  <ExtractChapterImagesDuringLibraryScan>false</ExtractChapterImagesDuringLibraryScan>\n  <EnableTrickplayImageExtraction>false</EnableTrickplayImageExtraction>\n  <ExtractTrickplayImagesDuringLibraryScan>false</ExtractTrickplayImagesDuringLibraryScan>\n  <PathInfos>\n    <MediaPathInfo>\n      <Path>/media/Downloads</Path>\n    </MediaPathInfo>\n  </PathInfos>\n  <SaveLocalMetadata>false</SaveLocalMetadata>\n  <EnableAutomaticSeriesGrouping>true</EnableAutomaticSeriesGrouping>\n  <EnableEmbeddedTitles>false</EnableEmbeddedTitles>\n  <EnableEmbeddedExtrasTitles>false</EnableEmbeddedExtrasTitles>\n  <EnableEmbeddedEpisodeInfos>false</EnableEmbeddedEpisodeInfos>\n  <AutomaticRefreshIntervalDays>0</AutomaticRefreshIntervalDays>\n  <SeasonZeroDisplayName>Specials</SeasonZeroDisplayName>\n  <DisabledLocalMetadataReaders />\n  <DisabledSubtitleFetchers />\n  <SubtitleFetcherOrder />\n  <DisabledMediaSegmentProviders />\n  <MediaSegmentProviderOrder />\n  <SkipSubtitlesIfEmbeddedSubtitlesPresent>false</SkipSubtitlesIfEmbeddedSubtitlesPresent>\n  <SkipSubtitlesIfAudioTrackMatches>true</SkipSubtitlesIfAudioTrackMatches>\n  <RequirePerfectSubtitleMatch>true</RequirePerfectSubtitleMatch>\n  <SaveSubtitlesWithMedia>true</SaveSubtitlesWithMedia>\n  <DisabledLyricFetchers />\n  <LyricFetcherOrder />\n  <CustomTagDelimiters>\n    <string>/</string>\n    <string>|</string>\n    <string>;</string>\n    <string>\\</string>\n  </CustomTagDelimiters>\n  <DelimiterWhitelist />\n  <AutomaticallyAddToCollection>false</AutomaticallyAddToCollection>\n  <AllowEmbeddedSubtitles>AllowAll</AllowEmbeddedSubtitles>\n  <TypeOptions />\n</LibraryOptions>\nXML\n  touch /var/lib/jellyfin/.downloads-library\nfi",
-    "uninstall": "apk del aria2; rm -f /usr/local/bin/homedroid-aria2; grep -qs \"aria2 module\" /usr/local/bin/torrent && rm -f /usr/local/bin/torrent; true",
+    "install": "apk add --no-cache aria2 curl jq\nmkdir -p /media/Downloads/Active /media/Downloads/Completed /media/Downloads/Temporary /var/lib/aria2\ntouch /var/lib/aria2/session\nif [ ! -e /var/lib/aria2/aria2.conf ]; then\n  secret=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \\\\n')\n  cat > /var/lib/aria2/aria2.conf <<CONF\ndir=/media/Downloads/Completed\ncontinue=true\nfile-allocation=none\ndisk-cache=8M\nmax-concurrent-downloads=2\nmax-connection-per-server=4\nsplit=4\ninput-file=/var/lib/aria2/session\nsave-session=/var/lib/aria2/session\nsave-session-interval=60\nenable-rpc=true\nrpc-listen-all=false\nrpc-listen-port=6800\nrpc-secret=$secret\nenable-dht=false\nenable-peer-exchange=false\nseed-ratio=0\nconsole-log-level=warn\nsummary-interval=0\nCONF\nfi\ncat > /usr/local/bin/homedroid-aria2 <<'SH'\n#!/bin/sh\nset -eu\nconf=/var/lib/aria2/aria2.conf\n[ -s \"$conf\" ] || { echo \"aria2 config is missing: $conf\" >&2; exit 1; }\n# Migrate configurations generated by earlier NAS Lite builds. aria2 rejects\n# listen-port=0 and the old enable-lpd/follow-torrent keys.\n# Remove legacy/unsupported BitTorrent listener options regardless of whitespace, including persisted configs.\n# NAS Lite accepts only HTTP/HTTPS via the authenticated local JSON-RPC helper.\nsed -i -E \\\n  -e '/^[[:space:]]*(enable-lpd|listen-port|bt-listen-port|dht-listen-port|follow-torrent)[[:space:]]*=/d' \\\n  \"$conf\"\n# Enforce the supported aria2 peer-discovery settings on every service start,\n# including installations that already have a persisted configuration.\nfor key in enable-dht enable-peer-exchange; do\n  sed -i -E \"/^[[:space:]]*${key}[[:space:]]*=/d\" \"$conf\"\ndone\ncat >> \"$conf\" <<'CONF'\nenable-dht=false\nenable-peer-exchange=false\nCONF\n# Fail fast with a useful log instead of entering an opaque restart loop.\nif grep -Eq '^[[:space:]]*(enable-lpd|listen-port|dht-listen-port|follow-torrent)[[:space:]]*=' \"$conf\"; then\n  echo \"aria2 config migration failed: legacy BitTorrent option remains\" >&2\n  exit 1\nfi\nexec aria2c --conf-path=\"$conf\"\nSH\nchmod 700 /usr/local/bin/homedroid-aria2\ncat > /usr/local/bin/download <<'SH'\n#!/bin/sh\n# download http(s)://URL — HTTP/HTTPS only.\n[ \"$#\" -eq 1 ] || { echo 'Usage: download https://URL' >&2; exit 2; }\ncase \"$1\" in http://*|https://*) ;; *) echo 'Only HTTP and HTTPS URLs are allowed.' >&2; exit 2;; esac\ncase \"$1\" in *[[:space:]]*) echo 'URL must not contain spaces.' >&2; exit 2;; esac\nsecret=$(sed -n 's/^rpc-secret=//p' /var/lib/aria2/aria2.conf)\n[ -n \"$secret\" ] || { echo 'aria2 authentication configuration is missing.' >&2; exit 1; }\npayload=$(jq -nc --arg token \"token:$secret\" --arg url \"$1\" '{jsonrpc:\"2.0\",id:\"nas-download\",method:\"aria2.addUri\",params:[$token,[$url]]}')\ncurl -fsS --max-time 10 -H 'Content-Type: application/json' --data-binary \"$payload\" http://127.0.0.1:6800/jsonrpc >/dev/null || exit 1\necho 'Download queued.'\nSH\nchmod 700 /usr/local/bin/download",
+    "uninstall": "apk del aria2; rm -f /usr/local/bin/homedroid-aria2 /usr/local/bin/download; true",
     "data": [
       "/var/lib/aria2"
     ],
@@ -166,14 +168,17 @@
     "env": {},
     "storage": {
       "path": "/media",
-      "label": "Media library",
-      "shared": "Media"
+      "label": "NAS USB storage",
+      "shared": "HOMEDROID_NAS"
     },
     "notice": {
       "fields": {
-        "secret": {"file": "/var/lib/aria2/aria2.conf", "pattern": "^rpc-secret=(\\S+)$"}
+        "secret": {
+          "file": "/var/lib/aria2/aria2.conf",
+          "pattern": "^rpc-secret=(\\S+)$"
+        }
       },
-      "text": "RPC on this phone only, port 6800, path /jsonrpc, secret {secret} (Radarr, Sonarr and Prowlarr are connected for you)"
+      "text": "RPC bound to 127.0.0.1:6800. Use the download command for HTTP/HTTPS only. Secret: {secret}"
     },
     "update": {
       "kind": "apk",
@@ -371,7 +376,9 @@
     "name": "Home Assistant",
     "description": "Home automation hub. Network and cloud integrations work; USB radios and Bluetooth need root.",
     "port": 8123,
-    "after": ["mosquitto"],
+    "after": [
+      "mosquitto"
+    ],
     "setupNotice": true,
     "size": "≈ 900 MB",
     "arches": [
@@ -406,12 +413,27 @@
     "port": 18830,
     "size": "≈ 15 MB",
     "openable": false,
-    "connection": { "username": "homedroid", "passwordFile": "/var/lib/homedroid-mosquitto/default-password" },
+    "connection": {
+      "username": "homedroid",
+      "passwordFile": "/var/lib/homedroid-mosquitto/default-password"
+    },
     "install": "apk add --no-cache mosquitto mosquitto-clients\numask 077\ndata=/var/lib/homedroid-mosquitto\nmkdir -p \"$data\"\nif [ ! -s \"$data/passwords\" ]; then\n  if [ ! -s \"$data/default-password\" ]; then\n    password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n    [ \"${#password}\" -eq 32 ]\n    printf '%s\\n' \"$password\" > \"$data/default-password.tmp\"\n    mv -f \"$data/default-password.tmp\" \"$data/default-password\"\n  fi\n  mosquitto_passwd -b -c \"$data/passwords.tmp\" homedroid \"$(cat \"$data/default-password\")\"\n  mv -f \"$data/passwords.tmp\" \"$data/passwords\"\nfi\nif [ ! -e \"$data/mosquitto.conf\" ]; then\n  cat > \"$data/mosquitto.conf.tmp\" <<'CONF'\n# proot already confines this service to Homedroid's unprivileged Android UID.\nuser root\nlistener 18830 0.0.0.0\nallow_anonymous false\npassword_file /var/lib/homedroid-mosquitto/passwords\npersistence true\npersistence_location /var/lib/homedroid-mosquitto/\nlog_dest stderr\nCONF\n  mv -f \"$data/mosquitto.conf.tmp\" \"$data/mosquitto.conf\"\nfi",
     "uninstall": "apk del mosquitto mosquitto-clients",
-    "data": ["/var/lib/homedroid-mosquitto"],
-    "run": ["/usr/sbin/mosquitto", "-c", "/var/lib/homedroid-mosquitto/mosquitto.conf"],
-    "update": { "kind": "apk", "packages": ["mosquitto", "mosquitto-clients"] }
+    "data": [
+      "/var/lib/homedroid-mosquitto"
+    ],
+    "run": [
+      "/usr/sbin/mosquitto",
+      "-c",
+      "/var/lib/homedroid-mosquitto/mosquitto.conf"
+    ],
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "mosquitto",
+        "mosquitto-clients"
+      ]
+    }
   },
   {
     "id": "immich",
@@ -530,7 +552,9 @@
     "env": {},
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/adguardhome/.initial-password"}
+        "password": {
+          "file": "/var/lib/adguardhome/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · DNS on port 1053; open the setup guide to point your devices at it"
     },
@@ -562,8 +586,12 @@
     },
     "notice": {
       "fields": {
-        "user": {"file": "/var/lib/stalwart/admin-user"},
-        "password": {"file": "/var/lib/stalwart/admin-password"}
+        "user": {
+          "file": "/var/lib/stalwart/admin-user"
+        },
+        "password": {
+          "file": "/var/lib/stalwart/admin-password"
+        }
       },
       "text": "Web admin login: {user} / {password} · open Mail in the dashboard for DNS records and mail app settings"
     },
@@ -598,7 +626,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/syncthing/.initial-password"}
+        "password": {
+          "file": "/var/lib/syncthing/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · show this phone's device ID under Actions → Show ID to pair your other devices"
     },
@@ -1351,6 +1381,158 @@
     "connection": {
       "username": "admin@homedroid.local",
       "passwordFile": "@data/brightbean/.homedroid-password"
+    }
+  },
+  {
+    "id": "lighttpd",
+    "name": "HomeDroid Video Player Lite",
+    "description": "Ultra-light HTML5 video player and read-only web server for the shared Videos folder. Plays compatible MP4/WebM files directly in the client browser; no server-side transcoding, thumbnails or media indexing. Open port 8088 and select /player.html.",
+    "port": 8088,
+    "size": "≈ 8 MB",
+    "install": "apk add --no-cache lighttpd\nmkdir -p /media/Web /media/HOMEDROID_NAS/Shared/Videos\ncat > /media/Web/player.html <<'HTML'\n<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta charset=\"utf-8\"><title>HomeDroid Video Lite</title><style>body{font:16px system-ui;max-width:900px;margin:2rem auto;padding:0 1rem;background:#111;color:#eee}input,button{font:inherit;padding:.65rem;border-radius:8px;border:1px solid #555;background:#222;color:#fff}input{width:min(68%,34rem)}video{width:100%;max-height:70vh;margin-top:1rem;background:#000}small{color:#aaa}a{color:#8cf}</style><h1>HomeDroid Video Lite</h1><p>Videos in <code>HOMEDROID_NAS/Shared/Videos</code> are available under <a href=\"/videos/\">/videos/</a>. Enter a file path below.</p><form id=\"f\"><input id=\"u\" value=\"/videos/\" placeholder=\"/videos/movie.mp4\" required><button>Play</button></form><video id=\"v\" controls playsinline preload=\"metadata\"></video><p><small>Playback is decoded by the device/browser. No background indexing.</small></p><script>f.onsubmit=e=>{e.preventDefault();const p=u.value.trim();if(!p.startsWith(\"/videos/\")){alert(\"Choose a file under /videos/\");return}v.src=p;v.load();v.play().catch(()=>{})}</script></html>\nHTML\ncat > /etc/lighttpd/lighttpd.conf <<'CONF'\nserver.document-root = \"/media/Web\"\nserver.bind = \"0.0.0.0\"\nserver.port = 8088\nserver.errorlog = \"/var/log/lighttpd/error.log\"\nserver.pid-file = \"/run/lighttpd.pid\"\nindex-file.names = ( \"index.html\" )\ndir-listing.activate = \"enable\"\nserver.modules = ( \"mod_accesslog\", \"mod_alias\", \"mod_dirlisting\", \"mod_indexfile\" )\nalias.url = ( \"/videos/\" => \"/media/HOMEDROID_NAS/Shared/Videos/\" )\nCONF\nmkdir -p /var/log/lighttpd /run\n",
+    "uninstall": "apk del lighttpd",
+    "data": [],
+    "run": [
+      "/usr/sbin/lighttpd",
+      "-D",
+      "-f",
+      "/etc/lighttpd/lighttpd.conf"
+    ],
+    "env": {},
+    "storage": {
+      "path": "/media",
+      "label": "Web content",
+      "shared": "Web"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "lighttpd"
+      ]
+    }
+  },
+  {
+    "id": "rsync",
+    "name": "Rsync Read-only Share",
+    "description": "Low-memory, read-only file transfer for backups and LAN copies. Exposes USB storage over rsync on unprivileged TCP 8873; no web interface or write access. Connect with rsync://DEVICE_IP:8873/media/ .",
+    "port": 8873,
+    "size": "≈ 3 MB",
+    "openable": false,
+    "install": "apk add --no-cache rsync\nmkdir -p /media /var/log\ncat > /etc/rsyncd.conf <<'CONF'\nuse chroot = false\nport = 8873\nmax connections = 2\nlog file = /var/log/rsyncd.log\npid file = /run/rsyncd.pid\n[media]\npath = /media\ncomment = HomeDroid USB media (read-only)\nread only = true\nlist = true\nuid = nobody\ngid = nobody\nCONF\n",
+    "uninstall": "apk del rsync",
+    "data": [],
+    "run": [
+      "/usr/bin/rsync",
+      "--daemon",
+      "--no-detach",
+      "--config=/etc/rsyncd.conf"
+    ],
+    "env": {},
+    "storage": {
+      "path": "/media",
+      "label": "Shared USB storage",
+      "shared": "Media"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "rsync"
+      ]
+    }
+  },
+  {
+    "id": "samba-nas",
+    "name": "HomeDroid SMB NAS",
+    "description": "Share the USB NAS folder with Windows 11, macOS and Linux over authenticated SMB 2/3. Runs without Android root on TCP 4450; validates its configuration and initializes the Samba user database before starting.",
+    "port": 4450,
+    "size": "≈ 15 MB",
+    "openable": false,
+    "install": "set -eu\ndata=/var/lib/samba-nas\n# apk's Samba trigger validates the existing config immediately; prepare every\n# configured runtime directory before installing/upgrading Samba.\nmkdir -p \"$data/private\" \"$data/lock\" \"$data/state\" \"$data/cache\" \"$data/pid\" /var/log/samba\napk add --no-cache samba\nmkdir -p \"$data/private\" \"$data/lock\" \"$data/state\" \"$data/cache\" \"$data/pid\" /var/log/samba /media/HOMEDROID_NAS/Shared/Documents /media/HOMEDROID_NAS/Shared/Pictures /media/HOMEDROID_NAS/Shared/Videos /media/HOMEDROID_NAS/Downloads/Active /media/HOMEDROID_NAS/Downloads/Completed /media/HOMEDROID_NAS/Downloads/Temporary /media/HOMEDROID_NAS/Private /media/HOMEDROID_NAS/Backups\nchmod 700 \"$data\"\nchmod 0755 \"$data/lock\" \"$data/state\" \"$data/cache\" \"$data/pid\"\nif ! id naslite >/dev/null 2>&1; then adduser -D -H -s /sbin/nologin naslite; fi\nif [ ! -s \"$data/password\" ]; then\n  (umask 077; od -An -N18 -tx1 /dev/urandom | tr -d ' \\n' > \"$data/password.tmp\"; mv \"$data/password.tmp\" \"$data/password\")\nfi\n# Write the config before touching the passdb: smbpasswd must read the same private-dir\n# and database settings that smbd will use. This also repairs incomplete prior installs.\ncat > \"$data/smb.conf.tmp\" <<'CONF'\n[global]\n  workgroup = WORKGROUP\n  server role = standalone server\n  security = user\n  passdb backend = tdbsam\n  map to guest = never\n  server min protocol = SMB2_10\n  server max protocol = SMB3\n  smb ports = 4450\n  disable netbios = yes\n  load printers = no\n  printing = bsd\n  printcap name = /dev/null\n  log file = /var/log/samba/log.%m\n  max log size = 256\n  private dir = /var/lib/samba-nas/private\n  lock directory = /var/lib/samba-nas/lock\n  state directory = /var/lib/samba-nas/state\n  cache directory = /var/lib/samba-nas/cache\n  pid directory = /var/lib/samba-nas/pid\n  server string = HomeDroid NAS\n  logging = file\n\n[HOMEDROID_NAS]\n  path = /media/HOMEDROID_NAS\n  browseable = yes\n  read only = no\n  guest ok = no\n  valid users = naslite\n  force user = naslite\n  create mask = 0660\n  directory mask = 0770\n  inherit permissions = yes\nCONF\nmv \"$data/smb.conf.tmp\" \"$data/smb.conf\"\nchmod 600 \"$data/password\" \"$data/smb.conf\"\ntestparm -s \"$data/smb.conf\" >/dev/null\nif ! pdbedit -L -s \"$data/smb.conf\" 2>/dev/null | grep -q '^naslite:'; then\n  printf '%s\\n%s\\n' \"$(cat \"$data/password\")\" \"$(cat \"$data/password\")\" | smbpasswd -s -c \"$data/smb.conf\" -a naslite\nelse\n  printf '%s\\n%s\\n' \"$(cat \"$data/password\")\" \"$(cat \"$data/password\")\" | smbpasswd -s -c \"$data/smb.conf\" naslite\nfi\npdbedit -L -s \"$data/smb.conf\" 2>/dev/null | grep -q '^naslite:' || { echo \"Samba user naslite was not created in the configured passdb\"; exit 1; }\ntouch \"$data/passdb-initialized\"\ncat > /usr/local/bin/homedroid-smbd <<'SH'\n#!/bin/sh\nset -eu\nconf=/var/lib/samba-nas/smb.conf\n# Recreate runtime directories on every start; POSIX sh does not expand Bash brace lists.\nmkdir -p /var/lib/samba-nas/private /var/lib/samba-nas/lock /var/lib/samba-nas/state /var/lib/samba-nas/cache /var/lib/samba-nas/pid /var/log/samba\nchmod 700 /var/lib/samba-nas /var/lib/samba-nas/private\nchmod 0755 /var/lib/samba-nas/lock /var/lib/samba-nas/state /var/lib/samba-nas/cache /var/lib/samba-nas/pid\nfor d in lock state cache pid; do\n  mode=$(stat -c %a \"/var/lib/samba-nas/$d\")\n  [ \"$mode\" = 755 ] || { echo \"SMB runtime directory $d has mode $mode (expected 755)\"; exit 1; }\ndone\n[ -s \"$conf\" ] || { echo \"SMB config is missing: $conf\"; exit 1; }\ntestparm -s \"$conf\" >/dev/null || { echo \"SMB config validation failed: $conf\"; exit 1; }\npdbedit -L -s \"$conf\" 2>/dev/null | grep -q '^naslite:' || { echo \"SMB account naslite is missing from the configured passdb\"; exit 1; }\nexec /usr/sbin/smbd --foreground --no-process-group --configfile=\"$conf\" --debug-stdout --debuglevel=1\nSH\nchmod 700 /usr/local/bin/homedroid-smbd",
+    "uninstall": "apk del samba; rm -f /usr/local/bin/homedroid-smbd",
+    "data": [
+      "/var/lib/samba-nas"
+    ],
+    "run": [
+      "/usr/local/bin/homedroid-smbd"
+    ],
+    "env": {},
+    "storage": {
+      "path": "/media/HOMEDROID_NAS",
+      "label": "Shared USB storage",
+      "shared": "HOMEDROID_NAS"
+    },
+    "notice": {
+      "fields": {
+        "password": {
+          "file": "/var/lib/samba-nas/password"
+        }
+      },
+      "text": "Windows share: \\\\\\\\DEVICE_IP\\\\HOMEDROID_NAS | TCP 4450 | User: naslite | Password: {password}"
+    },
+    "connection": {
+      "username": "naslite",
+      "passwordFile": "/var/lib/samba-nas/password"
+    },
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "samba"
+      ]
+    }
+  },
+  {
+    "id": "chromium",
+    "name": "Chromium Browser Lite",
+    "description": "Chromium virtual Lite de bajo consumo. Objetivo inferior a 200 MB en páginas simples; no es un límite RSS garantizado y sitios pesados o vídeo pueden superarlo. Un solo renderer, modo low-end y heap V8 de 64 MB. Puerto LAN 3002. Solo ARM64 y x86-64; ARM de 32 bits no está soportado.",
+    "port": 3002,
+    "size": "≈ 700 MB image; runtime memory optimized",
+    "arches": [
+      "arm64",
+      "amd64"
+    ],
+    "images": {
+      "server": "lscr.io/linuxserver/chromium:version-45c7a9f0"
+    },
+    "install": "true",
+    "uninstall": "true",
+    "data": [],
+    "run": [],
+    "services": [
+      {
+        "name": "server",
+        "image": "server",
+        "env": {
+          "PUID": "1000",
+          "PGID": "1000",
+          "TZ": "America/Lima",
+          "CUSTOM_USER": "homedroid",
+          "PASSWORD": "{{secret}}",
+          "CHROME_CLI": "--disable-dev-shm-usage --disable-gpu --disable-gpu-compositing --no-zygote --renderer-process-limit=1 --process-per-site --enable-low-end-device-mode --disable-background-networking --disable-component-update --disable-extensions --disable-sync --disable-translate --disable-default-apps --disable-breakpad --disable-crash-reporter --disable-metrics --disable-domain-reliability --disable-features=MediaRouter,OptimizationHints,Translate,BackForwardCache,PaintHolding,MediaSessionService --js-flags=--max-old-space-size=64",
+          "CUSTOM_PORT": "3002",
+          "CUSTOM_HTTPS_PORT": "3003"
+        },
+        "binds": [
+          [
+            "@data/config",
+            "/config"
+          ]
+        ]
+      }
+    ],
+    "notice": {
+      "fields": {
+        "password": {
+          "file": "@data/.secret"
+        }
+      },
+      "text": "Browser login: homedroid / {password}. Use only on your trusted local network."
+    },
+    "connection": {
+      "username": "homedroid",
+      "passwordFile": "@data/.secret"
+    },
+    "update": {
+      "kind": "oci"
     }
   }
 ]
