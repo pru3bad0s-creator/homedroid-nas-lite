@@ -24,7 +24,7 @@ class BrowserLiteActivity : Activity() {
         }
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         address = EditText(this).apply {
-            singleLine = true
+            isSingleLine = true
             hint = "Search or enter address"
             imeOptions = EditorInfo.IME_ACTION_GO
             setSelectAllOnFocus(true)
