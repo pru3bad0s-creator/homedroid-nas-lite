@@ -61,7 +61,6 @@ class Dashboard(private val ctx: Context) {
         phoneInstance = this
         ai.start()
         routines.start()
-        batteryGuard.start()
         domains.start()
         ddns.start()
         portForwards.start()
@@ -75,7 +74,6 @@ class Dashboard(private val ctx: Context) {
     fun stop() {
         if (phoneInstance === this) phoneInstance = null
         routines.stop()
-        batteryGuard.stop()
         portForwards.stop()
         ddns.stop()
         ai.stop()
@@ -241,7 +239,6 @@ class Dashboard(private val ctx: Context) {
             seg.firstOrNull() == "ai" -> ai.handle(r, seg.drop(1))
             seg.firstOrNull() == "wol" -> wol.handle(r, seg.drop(1))
             seg.firstOrNull() == "ir" -> ir.handle(r, seg.drop(1))
-            seg.firstOrNull() == "battery-guard" -> batteryGuard.handle(r, seg.drop(1), peer != null)
             seg.firstOrNull() == "root" -> Root.get(ctx).handle(r, seg.drop(1), peer != null)
             seg.firstOrNull() == "mail" -> mail.handle(r, seg.drop(1))
             seg.firstOrNull() == "mcp" -> mcp.api(r, seg.drop(1), peer != null)
@@ -515,10 +512,6 @@ class Dashboard(private val ctx: Context) {
             .put("description", "Wake computers at home from anywhere: the phone sends the magic packet on your network.")
             .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.wolEnabled)
             .put("state", if (cfg.wolEnabled) "ready" else "stopped"))
-        core.put(JSONObject().put("id", "battery").put("name", "Battery guard")
-            .put("description", "For a phone that stays plugged in: switches a smart plug so the battery stays between two levels instead of sitting at 100%.")
-            .put("port", 0).put("kind", "core").put("installed", true).put("enabled", cfg.batteryGuardEnabled)
-            .put("state", if (cfg.batteryGuardEnabled) "ready" else "stopped"))
         core.put(network.module())
         // Typical memory and CPU use, shown on each module card.
         val resources = ModuleResources.all(ctx)
@@ -822,11 +815,6 @@ class Dashboard(private val ctx: Context) {
         if (id == "network") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "Network tools can only be turned on or off")
             return network.enable(action == "enable")
-        }
-        if (id == "battery") {
-            if (action !in setOf("enable", "disable")) return Response.error(400, "Battery guard can only be turned on or off")
-            batteryGuard.setEnabled(action == "enable")
-            return Response.ok()
         }
         if (id == "wol") {
             if (action !in setOf("enable", "disable")) return Response.error(400, "Wake on LAN can only be turned on or off")
