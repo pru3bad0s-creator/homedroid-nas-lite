@@ -290,7 +290,9 @@ pre { margin: 0; background: var(--code); border-radius: var(--r-sm); padding: 1
 .ftable tbody tr:hover { background: var(--surface-2); }
 .ftable .c-size { width: 100px; text-align: right; color: var(--muted); font-size: calc(13px * var(--fs)); font-variant-numeric: tabular-nums; }
 .ftable .c-date { width: 180px; text-align: right; color: var(--muted); font-size: calc(13px * var(--fs)); font-variant-numeric: tabular-nums; }
-.ftable .c-acts { width: 150px; text-align: right; padding-right: 8px; }
+.ftable .c-acts { width: 190px; text-align: right; padding-right: 8px; }
+.ftable .acts [data-act="moveFile"] { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ftable .acts [data-act="moveFile"] svg { width: 15px; height: 15px; flex: none; }
 .fname { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fname a { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .fname a:hover { color: var(--accent); text-decoration: none; }
@@ -5964,7 +5966,7 @@ function drawFiles() {
           ${!e.dir && OPENABLE.test(e.name) ? `<a class="btn ghost sm icon wide" href="${url}&amp;inline=1" target="_blank" rel="noopener" title="Open in the browser" aria-label="Open">${icon('external')}</a>` : ''}
           <a class="btn ghost sm icon wide" href="${url}" ${e.dir ? '' : 'download'} title="${e.dir ? 'Download as zip' : 'Download'}" aria-label="Download">${icon('download')}</a>
           <button class="btn ghost sm icon wide" data-act="rename" data-path="${esc(p)}" title="Rename" aria-label="Rename">${icon('edit')}</button>
-          <button class="btn ghost sm icon wide" data-act="moveFile" data-path="${esc(p)}" title="Move to folder" aria-label="Move to folder">${icon('folder')}</button>
+          <button class="btn ghost sm" data-act="moveFile" data-path="${esc(p)}" title="Move to another folder" aria-label="Move to another folder">${icon('folder')}<span>Move</span></button>
           <button class="btn ghost sm icon" data-act="fileMenu" data-path="${esc(p)}" data-dir="${e.dir}" title="More" aria-label="More">${icon('more')}</button>
         </div></td></tr>`;
     }).join('')
