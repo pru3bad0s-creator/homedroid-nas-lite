@@ -5984,7 +5984,7 @@ async function moveFile(p) {
   const name = p.split('/').pop();
   const r = await ask({title: 'Move to folder', confirm: 'Move', input: {label: 'Destination folder (relative to the current storage location)', placeholder: 'Documents/Movies'}});
   if (!r?.value) return;
-  const folder = r.value.trim().replace(/^\\/+|\\/+$/g, '');
+  const folder = r.value.trim().split('/').filter(Boolean).join('/');
   const dest = join(folder, name);
   if (dest === p) return;
   run(api(`files/${encodeURIComponent(files.root)}/move?path=${encodeURIComponent(p)}`, {method: 'POST', body: {to: dest}}), 'Moved to ' + dest);
