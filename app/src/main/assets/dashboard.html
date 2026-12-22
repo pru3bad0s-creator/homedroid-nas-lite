@@ -5963,7 +5963,8 @@ function drawFiles() {
         <td class="c-acts"><div class="acts">
           ${!e.dir && OPENABLE.test(e.name) ? `<a class="btn ghost sm icon wide" href="${url}&amp;inline=1" target="_blank" rel="noopener" title="Open in the browser" aria-label="Open">${icon('external')}</a>` : ''}
           <a class="btn ghost sm icon wide" href="${url}" ${e.dir ? '' : 'download'} title="${e.dir ? 'Download as zip' : 'Download'}" aria-label="Download">${icon('download')}</a>
-          <button class="btn ghost sm icon wide" data-act="rename" data-path="${esc(p)}" title="Rename or move" aria-label="Rename">${icon('edit')}</button>
+          <button class="btn ghost sm icon wide" data-act="rename" data-path="${esc(p)}" title="Rename" aria-label="Rename">${icon('edit')}</button>
+          <button class="btn ghost sm icon wide" data-act="moveFile" data-path="${esc(p)}" title="Move to folder" aria-label="Move to folder">${icon('folder')}</button>
           <button class="btn ghost sm icon" data-act="fileMenu" data-path="${esc(p)}" data-dir="${e.dir}" title="More" aria-label="More">${icon('more')}</button>
         </div></td></tr>`;
     }).join('')
@@ -5974,10 +5975,19 @@ async function mkdir() {
   if (r?.value) run(api(`files/${encodeURIComponent(files.root)}/mkdir?path=${encodeURIComponent(join(files.path, r.value))}`, {method: 'POST'}), 'Created ' + r.value);
 }
 async function rename(p) {
-  const r = await ask({title: 'Rename or move', confirm: 'Save', input: {label: 'New name, or a path from the top of this location to move it there', value: p.split('/').pop()}});
+  const r = await ask({title: 'Rename file or folder', confirm: 'Save', input: {label: 'New name', value: p.split('/').pop()}});
   if (!r?.value) return;
-  const dest = r.value.includes('/') ? r.value.replace(/^\/+/, '') : join(p.split('/').slice(0, -1).join('/'), r.value);
-  if (dest !== p) run(api(`files/${encodeURIComponent(files.root)}/move?path=${encodeURIComponent(p)}`, {method: 'POST', body: {to: dest}}), 'Moved to ' + dest);
+  const dest = join(p.split('/').slice(0, -1).join('/'), r.value);
+  if (dest !== p) run(api(`files/${encodeURIComponent(files.root)}/move?path=${encodeURIComponent(p)}`, {method: 'POST', body: {to: dest}}), 'Renamed to ' + dest);
+}
+async function moveFile(p) {
+  const name = p.split('/').pop();
+  const r = await ask({title: 'Move to folder', confirm: 'Move', input: {label: 'Destination folder (relative to the current storage location)', placeholder: 'Documents/Movies'}});
+  if (!r?.value) return;
+  const folder = r.value.trim().replace(/^\\/+|\\/+$/g, '');
+  const dest = join(folder, name);
+  if (dest === p) return;
+  run(api(`files/${encodeURIComponent(files.root)}/move?path=${encodeURIComponent(p)}`, {method: 'POST', body: {to: dest}}), 'Moved to ' + dest);
 }
 async function removeFile(p, dir) {
   const name = p.split('/').pop();
@@ -6885,11 +6895,13 @@ const ACT = {
   cd: b => goFiles(files.root, b.dataset.path),
   mkdir,
   rename: b => rename(b.dataset.path),
+  moveFile: b => moveFile(b.dataset.path),
   fileMenu(b) {
     const p = b.dataset.path, dir = b.dataset.dir === 'true', name = p.split('/').pop(), items = [];
     if (!dir && OPENABLE.test(name)) items.push({icon: 'external', label: 'Open in the browser', run: () => open(fUrl(p, true) + '&inline=1', '_blank', 'noopener')});
     items.push({icon: 'download', label: dir ? 'Download as zip' : 'Download', run: () => { location.href = fUrl(p, true); }});
-    items.push({icon: 'edit', label: 'Rename or move…', run: () => rename(p)});
+    items.push({icon: 'edit', label: 'Rename…', run: () => rename(p)});
+    items.push({icon: 'folder', label: 'Move to folder…', run: () => moveFile(p)});
     if (cluster && clusterPhones().some(x => x.id !== node)) {
       items.push({icon: 'cluster', label: 'Copy to another phone…', run: () => transferDialog(p, dir, false)});
       items.push({icon: 'cluster', label: 'Move to another phone…', run: () => transferDialog(p, dir, true)});
