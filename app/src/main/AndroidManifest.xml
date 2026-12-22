@@ -73,8 +73,6 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity android:name=".HomeDroidBrowserActivity" android:exported="false" android:label="HomeDroid Browser Lite" />
         <activity android:name=".VideoLiteActivity" android:exported="false" android:label="Video Player Lite" />
         <activity android:name=".HomeLiteActivity" android:exported="true" android:label="HomeDroid Home Lite">
             <intent-filter>
