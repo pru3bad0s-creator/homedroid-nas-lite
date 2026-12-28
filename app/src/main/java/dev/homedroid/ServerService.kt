@@ -333,6 +333,28 @@ class ServerService : Service() {
         }
     }
 
+    /** Installs Samba on first server start and makes sure its daemon is enabled for NAS deployments. */
+    private fun ensureSambaNas() {
+        if (stopping) return
+        val paths = Paths(this)
+        val apps = Apps(this, paths)
+        val samba = apps.catalog.firstOrNull { it.id == "samba-nas" } ?: run {
+            Jobs.line("NAS startup skipped: Samba module is not present in the app catalog")
+            return
+        }
+        if (!apps.isInstalled(samba)) {
+            Jobs.line("NAS requires Samba; installing the built-in SMB service")
+            runJob(samba.id, ACTION_INSTALL, deleteData = false, deleteLibrary = false)
+        } else if (Config(this).isDisabled(samba.id)) {
+            Config(this).setDisabled(samba.id, false)
+            Jobs.line("Samba was disabled; enabling it for NAS deployments")
+            reconcileNow(forceRestart = samba.serviceNames.toSet())
+        } else {
+            // The supervisor may have been recreated while Samba's state persisted.
+            reconcileNow()
+        }
+    }
+
     private fun startSupervisor() {
         val paths = Paths(this).also { it.ensure() }
         val alpine = Alpine(this, paths)
@@ -349,6 +371,9 @@ class ServerService : Service() {
         ownedSupervisor = next
         supervisor = next
         next.start()
+        // NAS deployments depend on the SMB share being available. Ensure the built-in
+        // Samba module is installed and supervised whenever the HomeDroid server starts.
+        installer.execute { ensureSambaNas() }
         // Root features (opt-in) re-apply themselves in the background; nothing runs su while they're off.
         Root.get(this).refresh()
         // tailscaled keeps its own state, but settings changed while it was off still need applying.
