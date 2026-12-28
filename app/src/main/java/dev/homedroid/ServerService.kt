@@ -333,7 +333,7 @@ class ServerService : Service() {
         }
     }
 
-    /** Installs Samba on first server start and makes sure its daemon is enabled for NAS deployments. */
+    /** Installs Samba if needed, then waits until its supervised daemon is actually running. */
     private fun ensureSambaNas() {
         if (stopping) return
         val paths = Paths(this)
@@ -345,13 +345,40 @@ class ServerService : Service() {
         if (!apps.isInstalled(samba)) {
             Jobs.line("NAS requires Samba; installing the built-in SMB service")
             runJob(samba.id, ACTION_INSTALL, deleteData = false, deleteLibrary = false)
-        } else if (Config(this).isDisabled(samba.id)) {
-            Config(this).setDisabled(samba.id, false)
+        }
+        if (!apps.isInstalled(samba)) {
+            Jobs.line("NAS unavailable: Samba installation did not complete; check the HomeDroid job log")
+            return
+        }
+        val cfg = Config(this)
+        if (cfg.isDisabled(samba.id)) {
+            cfg.setDisabled(samba.id, false)
             Jobs.line("Samba was disabled; enabling it for NAS deployments")
-            reconcileNow(forceRestart = samba.serviceNames.toSet())
-        } else {
-            // The supervisor may have been recreated while Samba's state persisted.
-            reconcileNow()
+        }
+        try {
+            // runJob queues its normal reconcile on the worker. A synchronous reconcile here
+            // waits behind it, so NAS deployments never race the initial Samba registration.
+            reconcileSync()
+            val daemon = supervisor?.daemons?.firstOrNull { it.spec.name in samba.serviceNames }
+            if (daemon == null) {
+                Jobs.line("NAS unavailable: Samba daemon was not registered with the service supervisor")
+                return
+            }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 20_000L
+            while (!stopping && daemon.state != Supervisor.State.RUNNING &&
+                android.os.SystemClock.elapsedRealtime() < deadline) {
+                try { Thread.sleep(250) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+            if (daemon.state == Supervisor.State.RUNNING) {
+                Jobs.line("Samba NAS service is running; SMB share listens on TCP ${samba.port}")
+            } else {
+                Jobs.line("Samba NAS service is not ready (${daemon.state}); ${daemon.log.tail(12).joinToString(" | ")}")
+            }
+        } catch (e: Exception) {
+            Jobs.line("Samba NAS startup failed: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
