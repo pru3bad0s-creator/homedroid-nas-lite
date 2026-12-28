@@ -65,7 +65,7 @@ object Services {
         )
     }
 
-    fun enabled(ctx: Context, p: Paths, c: Config, skipAppIds: Set<String> = emptySet()): List<Spec> = buildList {
+    fun enabled(ctx: Context, p: Paths, c: Config, skipAppIds: Set<String> = emptySet(), skipDeployments: Boolean = false): List<Spec> = buildList {
         // sshd also serves the dashboard's terminal, so it runs even with SSH off: then it only
         // listens on loopback, on a port picked by the system.
         add(
@@ -95,7 +95,9 @@ object Services {
         val alpine = Alpine(ctx, p)
         if (alpine.installed) {
             val deploys = Deploys(ctx, p)
-            for (d in deploys.all()) deploys.spec(d, alpine)?.let(::add)
+            if (!skipDeployments) {
+                for (d in deploys.all()) deploys.spec(d, alpine)?.let(::add)
+            }
             val procEnv = alpine.processEnv()
             val apps = Apps(ctx, p)
             for (app in apps.installed().filterNot { c.isDisabled(it.id) || it.id in skipAppIds }) {
