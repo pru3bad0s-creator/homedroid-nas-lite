@@ -202,6 +202,8 @@ class ServerService : Service() {
     }
 
     @Volatile private var stopping = false
+    /** Deployments stay gated until the built-in SMB NAS daemon is confirmed RUNNING. */
+    @Volatile private var nasReady = false
     private var ownedSupervisor: Supervisor? = null
 
     // App installs can take many minutes; they run beside the supervisor, one at a time.
@@ -373,7 +375,11 @@ class ServerService : Service() {
                 }
             }
             if (daemon.state == Supervisor.State.RUNNING) {
+                nasReady = true
                 Jobs.line("Samba NAS service is running; SMB share listens on TCP ${samba.port}")
+                // Only now may NAS deployments start; this also releases deployments
+                // queued during first install or after an app/server restart.
+                reconcileSync()
             } else {
                 Jobs.line("Samba NAS service is not ready (${daemon.state}); ${daemon.log.tail(12).joinToString(" | ")}")
             }
@@ -383,6 +389,8 @@ class ServerService : Service() {
     }
 
     private fun startSupervisor() {
+        // A service restart must re-verify SMB before bringing NAS deployments back.
+        nasReady = false
         val paths = Paths(this).also { it.ensure() }
         val alpine = Alpine(this, paths)
         refreshAlpine(paths, alpine)
@@ -390,7 +398,7 @@ class ServerService : Service() {
         val cfg = Config(this)
         val gated = syncDomainsAndGate(paths, alpine, cfg)
         val next = Supervisor(
-            paths, Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot()),
+            paths, Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot(), skipDeployments = !nasReady),
             rootSignal = RootChroot.stopHook(this), onExit = RootChroot.exitHook(this),
             startWaits = Services.startWaits(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot()),
         )
@@ -502,7 +510,7 @@ class ServerService : Service() {
         refreshAlpine(paths, alpine)
         val cfg = Config(this)
         val gated = syncDomainsAndGate(paths, alpine, cfg)
-        val desired = Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot())
+        val desired = Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot(), skipDeployments = !nasReady)
         val plan = sv.reconcile(desired, forceRestart, Services.startWaits(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot()))
         Root.get(this).refresh()
         if (cfg.tailscaleEnabled && plan.toStart.any { it.name == "tailscaled" }) {
