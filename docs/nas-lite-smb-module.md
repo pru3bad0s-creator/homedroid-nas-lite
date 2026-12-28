@@ -1,6 +1,6 @@
 # SMB NAS module
 
-HomeDroid NAS Lite includes the optional built-in `samba-nas` module. It runs Samba inside the managed Alpine/PRoot environment and does not require Android root or a second APK.
+HomeDroid NAS Lite includes the built-in `samba-nas` module. When the HomeDroid server starts, it installs Samba if needed and enables the SMB daemon for NAS deployments. It runs Samba inside the managed Alpine/PRoot environment and does not require Android root or a second APK.
 
 - SMB 2.1 / SMB 3 only; SMB1 and NetBIOS discovery are disabled.
 - TCP port 4450 is used because an unrooted Android app cannot reliably bind privileged TCP 445.
