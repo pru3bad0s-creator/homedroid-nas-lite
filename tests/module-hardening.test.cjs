@@ -136,3 +136,75 @@ test('the Node-RED logo is attributed and its Apache-2.0 license is bundled', ()
   assert.match(fs.readFileSync('app/src/main/assets/module-icons/LICENSES.txt', 'utf8'), /Home Assistant, Node-RED\n=+\n[\s\S]*?Apache License/);
   assert.match(fs.readFileSync('app/src/main/assets/dashboard.html', 'utf8'), /'node-red', 'opencode'/);
 });
+
+test('HomeDroid SMB creates every Samba runtime directory before apk triggers run', () => {
+  const sh = byId['samba-nas'].install;
+  const prepare = sh.indexOf('mkdir -p "$data/private" "$data/lock" "$data/state" "$data/cache" "$data/pid" /var/log/samba');
+  const apk = sh.indexOf('apk add --no-cache samba');
+  assert.ok(prepare >= 0 && apk > prepare, 'runtime directories exist before apk add invokes Samba triggers');
+  for (const dir of ['private', 'lock', 'state', 'cache', 'pid']) assert.ok(sh.includes(`"$data/${dir}"`), dir);
+  const start = sh.slice(sh.indexOf("cat > /usr/local/bin/homedroid-smbd"));
+  assert.match(start, /mkdir -p \/var\/lib\/samba-nas\/private \/var\/lib\/samba-nas\/lock \/var\/lib\/samba-nas\/state \/var\/lib\/samba-nas\/cache \/var\/lib\/samba-nas\/pid/);
+  assert.match(start, /testparm -s "\$conf"/);
+});
+
+test('virtual Chromium Lite is 64-bit and uses a stricter low-memory profile with a 64 MB V8 heap cap', () => {
+  const a = byId.chromium;
+  assert.deepEqual(a.arches, ['arm64', 'amd64']);
+  assert.match(a.description, /inferior a 200 MB/);
+  assert.match(a.description, /no es un límite RSS garantizado/);
+  const cli = a.services.find(s => s.name === 'server').env.CHROME_CLI;
+  assert.match(cli, /--renderer-process-limit=1/);
+  assert.match(cli, /--max-old-space-size=64/);
+  assert.match(cli, /--enable-low-end-device-mode/);
+  assert.match(cli, /--disable-extensions/);
+  assert.match(cli, /--disable-gpu-compositing/);
+  assert.match(cli, /--process-per-site/);
+  assert.match(cli, /--disable-breakpad/);
+  assert.doesNotMatch(cli, /--max-old-space-size=384/);
+});
+
+test('NAS Lite exposes only the lightweight web and read-only rsync services on unprivileged ports', () => {
+  const source = fs.readFileSync('app/src/main/java/dev/homedroid/Apps.kt', 'utf8');
+  assert.match(source, /"lighttpd", "rsync"/, 'both evaluated low-footprint services are included in the Lite catalog');
+  const web = byId.lighttpd;
+  assert.equal(web.port, 8088);
+  assert.match(web.install, /server\.port = 8088/);
+  assert.match(web.install, /dir-listing\.activate = "enable"/);
+  assert.ok(web.size.includes('8 MB'));
+  const sync = byId.rsync;
+  assert.equal(sync.port, 8873, '873 is privileged on Android and must not be used without root');
+  assert.match(sync.install, /^apk add --no-cache rsync/m);
+  assert.match(sync.install, /^port = 8873$/m);
+  assert.match(sync.install, /^read only = true$/m);
+  assert.match(sync.description, /TCP 8873/);
+  assert.doesNotMatch(sync.install, /^port = 873$/m);
+  assert.ok(sync.size.includes('3 MB'));
+});
+
+
+test('SMB reapplies and verifies exact 0755 runtime directory permissions on every start', () => {
+  const sh = byId['samba-nas'].install;
+  const start = sh.slice(sh.indexOf("cat > /usr/local/bin/homedroid-smbd"));
+  assert.match(start, /chmod 0755 \/var\/lib\/samba-nas\/lock \/var\/lib\/samba-nas\/state \/var\/lib\/samba-nas\/cache \/var\/lib\/samba-nas\/pid/);
+  assert.match(start, /stat -c %a/);
+  assert.match(start, /\[ "$mode" = 755 \]/);
+});
+
+test('Video Player Lite uses browser-native playback without server transcoding', () => {
+  const v = byId.lighttpd;
+  assert.equal(v.port, 8088);
+  assert.match(v.name, /Video Player Lite/);
+  assert.match(v.install, /<video id="v" controls playsinline preload="metadata"><\/video>/);
+  assert.match(v.description, /no server-side transcoding/i);
+  assert.doesNotMatch(v.install, /ffmpeg|transcod/i);
+});
+
+test('Video Player Lite exposes only the shared Videos folder through an alias', () => {
+  const sh = byId.lighttpd.install;
+  assert.match(sh, /mod_alias/);
+  assert.match(sh, /alias.url =/);
+  assert.match(sh, /HOMEDROID_NAS\/Shared\/Videos/);
+  assert.match(sh, /Choose a file under \/videos\//);
+  assert.doesNotMatch(sh, /server.document-root = "\/media"/);
+});

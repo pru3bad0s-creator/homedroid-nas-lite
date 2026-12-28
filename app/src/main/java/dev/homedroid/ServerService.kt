@@ -202,6 +202,8 @@ class ServerService : Service() {
     }
 
     @Volatile private var stopping = false
+    /** Deployments stay gated until the built-in SMB NAS daemon is confirmed RUNNING. */
+    @Volatile private var nasReady = false
     private var ownedSupervisor: Supervisor? = null
 
     // App installs can take many minutes; they run beside the supervisor, one at a time.
@@ -244,10 +246,6 @@ class ServerService : Service() {
             }
         }
         current = this
-        // IPCam comes back if it was armed when the server last stopped.
-        val process = android.app.ActivityManager.RunningAppProcessInfo()
-        android.app.ActivityManager.getMyMemoryState(process)
-        CameraService.rearm(this, process.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
         worker.execute(::launch)
         scheduler.scheduleWithFixedDelay(::checkAutoDeploys, AUTO_DEPLOY_MINUTES, AUTO_DEPLOY_MINUTES, TimeUnit.MINUTES)
         // Phones joining or leaving change the balancer's upstreams.
@@ -318,7 +316,6 @@ class ServerService : Service() {
         installer.shutdownNow()
         scheduler.shutdownNow()
         worker.execute(::shutdown)
-        CameraService.stop(this)
         dashboard?.stop()
         val app = applicationContext
         Thread({ runCatching { StatusWidget.refresh(app) } }, "widget").start()
@@ -338,7 +335,62 @@ class ServerService : Service() {
         }
     }
 
+    /** Installs Samba if needed, then waits until its supervised daemon is actually running. */
+    private fun ensureSambaNas() {
+        if (stopping) return
+        val paths = Paths(this)
+        val apps = Apps(this, paths)
+        val samba = apps.catalog.firstOrNull { it.id == "samba-nas" } ?: run {
+            Jobs.line("NAS startup skipped: Samba module is not present in the app catalog")
+            return
+        }
+        if (!apps.isInstalled(samba)) {
+            Jobs.line("NAS requires Samba; installing the built-in SMB service")
+            runJob(samba.id, ACTION_INSTALL, deleteData = false, deleteLibrary = false)
+        }
+        if (!apps.isInstalled(samba)) {
+            Jobs.line("NAS unavailable: Samba installation did not complete; check the HomeDroid job log")
+            return
+        }
+        val cfg = Config(this)
+        if (cfg.isDisabled(samba.id)) {
+            cfg.setDisabled(samba.id, false)
+            Jobs.line("Samba was disabled; enabling it for NAS deployments")
+        }
+        try {
+            // runJob queues its normal reconcile on the worker. A synchronous reconcile here
+            // waits behind it, so NAS deployments never race the initial Samba registration.
+            reconcileSync()
+            val daemon = supervisor?.daemons?.firstOrNull { it.spec.name in samba.serviceNames }
+            if (daemon == null) {
+                Jobs.line("NAS unavailable: Samba daemon was not registered with the service supervisor")
+                return
+            }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 20_000L
+            while (!stopping && daemon.state != Supervisor.State.RUNNING &&
+                android.os.SystemClock.elapsedRealtime() < deadline) {
+                try { Thread.sleep(250) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+            if (daemon.state == Supervisor.State.RUNNING) {
+                nasReady = true
+                Jobs.line("Samba NAS service is running; SMB share listens on TCP ${samba.port}")
+                // Only now may NAS deployments start; this also releases deployments
+                // queued during first install or after an app/server restart.
+                reconcileSync()
+            } else {
+                Jobs.line("Samba NAS service is not ready (${daemon.state}); ${daemon.log.tail(12).joinToString(" | ")}")
+            }
+        } catch (e: Exception) {
+            Jobs.line("Samba NAS startup failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
     private fun startSupervisor() {
+        // A service restart must re-verify SMB before bringing NAS deployments back.
+        nasReady = false
         val paths = Paths(this).also { it.ensure() }
         val alpine = Alpine(this, paths)
         refreshAlpine(paths, alpine)
@@ -346,7 +398,7 @@ class ServerService : Service() {
         val cfg = Config(this)
         val gated = syncDomainsAndGate(paths, alpine, cfg)
         val next = Supervisor(
-            paths, Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot()),
+            paths, Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot(), skipDeployments = !nasReady),
             rootSignal = RootChroot.stopHook(this), onExit = RootChroot.exitHook(this),
             startWaits = Services.startWaits(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot()),
         )
@@ -354,6 +406,9 @@ class ServerService : Service() {
         ownedSupervisor = next
         supervisor = next
         next.start()
+        // NAS deployments depend on the SMB share being available. Ensure the built-in
+        // Samba module is installed and supervised whenever the HomeDroid server starts.
+        installer.execute { ensureSambaNas() }
         // Root features (opt-in) re-apply themselves in the background; nothing runs su while they're off.
         Root.get(this).refresh()
         // tailscaled keeps its own state, but settings changed while it was off still need applying.
@@ -455,7 +510,7 @@ class ServerService : Service() {
         refreshAlpine(paths, alpine)
         val cfg = Config(this)
         val gated = syncDomainsAndGate(paths, alpine, cfg)
-        val desired = Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot())
+        val desired = Services.enabled(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot(), skipDeployments = !nasReady)
         val plan = sv.reconcile(desired, forceRestart, Services.startWaits(this, paths, cfg, skipAppIds = gated + PausedApps.snapshot()))
         Root.get(this).refresh()
         if (cfg.tailscaleEnabled && plan.toStart.any { it.name == "tailscaled" }) {

@@ -10,8 +10,6 @@ object RootFeatures {
 
         RootPorts,
 
-        RootRepeaterRouting,
-
         RootDisks,
 
         RootCpu,

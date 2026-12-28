@@ -51,8 +51,12 @@ class Root private constructor(context: Context) {
         val id = s.run("id", RootCore.GRANT_TIMEOUT_MS)
         val ok = id.ok && RootCore.isRootId(id.output)
         granted = ok
-        grantDetail = if (ok) "" else id.outcome.detail.ifEmpty { "su answered: ${id.output.take(120)}" }
-        if (!ok) { s.close(); shell = null; return null }
+        grantDetail = if (ok) "" else if (!suFound()) "No root manager (su) is installed. This device is not rooted; root-only features cannot run." else id.outcome.detail.ifEmpty { id.output.take(120).ifEmpty { "The root manager did not grant Homedroid access." } }
+        if (!ok) {
+            // Do not leave root enabled after a denied grant: avoid repeated su attempts.
+            cfg.rootEnabled = false
+            s.close(); shell = null; return null
+        }
         shell = s
         return s
     }

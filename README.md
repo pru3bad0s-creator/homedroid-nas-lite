@@ -254,6 +254,7 @@ To use a self-hosted Headscale server instead of Tailscale's own, enter its `htt
 | YTPTube | Web interface for yt-dlp: queue, schedule and watch downloads from YouTube and other sites (64-bit phones) | 8480 |
 | opencode | AI coding agent with a web interface, reached over Tailscale HTTPS or a private domain (64-bit phones) | 4096 |
 | BrightBean Studio | Social media scheduling, approvals, inbox and media library across 10+ platforms (64-bit phones) | 8020 |
+| Chromium Browser | Virtual browser desktop, accessible from another device on your local network (64-bit phones) | 3002 |
 | Wi-Fi repeater | Wi-Fi Direct network with HTTP, SOCKS5 and PAC proxies | 8282, 8283, 8284 |
 | Tailscale / Cloudflare Tunnel | Private / public remote access | Service-dependent |
 
@@ -317,6 +318,9 @@ each module card, and the phone app on each app.
 | YTPTube | 135–400 MB | medium | Mostly idle between downloads; downloading, merging and converting with ffmpeg keep a core busy while a video is processed. |
 | opencode | 340–600 MB | medium | Mostly idle between requests; while the agent builds or indexes a project or runs commands, CPU and memory use rise. |
 | BrightBean Studio | 220–450 MB | medium | PostgreSQL, Gunicorn and the background worker stay resident; processing uploaded media and scheduled posts uses more CPU briefly. |
+| Lighttpd | 5–15 MB | low | Serves static files with a small footprint; CPU use follows web traffic. |
+| Rsync | 5–15 MB | low | Idle use is small; CPU rises while syncing large file trees. |
+| Chromium Browser | 500–900 MB | high | Start only while browsing; open tabs and video can use several hundred MB and keep CPU busy. |
 
 Homedroid itself takes about 75 MB. As a rule of thumb, a phone with 3 GB of RAM runs the file
 server, Jellyfin, qBittorrent and a few small services comfortably. Add the whole media
@@ -1062,3 +1066,21 @@ under the [GNU General Public License v3.0](LICENSE). Bundled components keep th
 licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). The earlier media walkthrough uses Blender
 Foundation open movies (*Sintel*, *Big Buck Bunny*, *Elephants Dream*, *Tears of Steel*),
 © Blender Foundation, [CC BY](https://creativecommons.org/licenses/by/3.0/).
+
+
+# HomeDroid NAS Lite (prueba Xiaomi Mi Box S)
+
+Esta rama conserva HomeDroid Core, panel web, gestión de almacenamiento, SSH/SFTP, aria2 HTTP/HTTPS y añade el módulo integrado HomeDroid SMB NAS (Samba SMB 2/3) para compartir `HOMEDROID_NAS` con Windows 11. Se excluyen del perfil ligero Jellyfin, Immich, qBittorrent, Radarr, Sonarr, Prowlarr, Home Assistant, Mosquitto y otros módulos pesados.
+
+## Almacenamiento USB
+Al seleccionar un volumen externo, HomeDroid intenta crear `HOMEDROID_NAS/` con `Shared/Documents`, `Shared/Pictures`, `Shared/Videos`, `Downloads/Active`, `Downloads/Completed`, `Downloads/Temporary`, `Private` y `Backups`. La creación se valida por permisos reales del volumen; si Android no concede escritura, no se debe asumir que el disco está disponible. En versiones antiguas puede aplicar el límite del directorio privado de la app.
+
+aria2 guarda descargas en `HOMEDROID_NAS/Downloads/Completed`. SSH/SFTP mantiene el puerto configurado en HomeDroid (8022 por defecto) y ahora permite gestionar usuario/contraseña desde Terminal & SSH; también conserva autenticación por clave pública. SMB usa TCP/4450. Desde SSH: `download https://servidor/archivo` o `download http://servidor/archivo`.
+
+Estimación del módulo SMB: 25–45 MB de RAM en reposo (estimación orientativa; las transferencias dependen de Wi-Fi y USB).\n\n## Límites de esta compilación
+- SMB se ofrece como módulo integrado HomeDroid SMB NAS con Samba SMB2/3 en TCP/4450 (puerto no privilegiado). En Windows 11 24H2 o posterior, asigna una unidad con `New-SmbMapping -LocalPath Z: -RemotePath \\\\IP_DE_LA_MI_BOX\\HOMEDROID_NAS -TcpPort 4450`. La aparición automática en «Red» depende del descubrimiento WS-Discovery del cliente y aún debe comprobarse en hardware; el acceso UNC/mapeo es la validación primaria.
+- BitTorrent, DHT, PEX, LPD y puertos entrantes de aria2 están deshabilitados; el helper acepta solo URLs HTTP/HTTPS.
+- Leanback queda declarado como launcher y el touchscreen es opcional. La navegación completa con D-pad requiere validación física.
+
+## APK de prueba
+El workflow `.github/workflows/build.yml` compila APK ARM64/ARMv7 y publica el artefacto de Actions. Si no se configuran secretos de firma, CI usa la clave debug: sirve para instalación limpia, pero no actualiza una instalación firmada con otra clave.

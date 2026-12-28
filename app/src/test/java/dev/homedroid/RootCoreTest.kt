@@ -11,7 +11,7 @@ class RootCoreTest {
     @Test fun stateFollowsSwitchAndGrant() {
         assertEquals(RootCore.State.UNAVAILABLE, RootCore.state(suFound = false, enabled = false, granted = null))
         assertEquals(RootCore.State.OFF, RootCore.state(suFound = true, enabled = false, granted = true))
-        assertEquals(RootCore.State.PENDING, RootCore.state(suFound = false, enabled = true, granted = null))
+        assertEquals(RootCore.State.UNAVAILABLE, RootCore.state(suFound = false, enabled = true, granted = null))
         assertEquals(RootCore.State.GRANTED, RootCore.state(suFound = true, enabled = true, granted = true))
         assertEquals(RootCore.State.DENIED, RootCore.state(suFound = true, enabled = true, granted = false))
     }

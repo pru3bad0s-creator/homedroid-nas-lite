@@ -14,6 +14,19 @@ class VolumeCandidate(
 
 /** Pure rules for finding and naming storage volumes; no Android imports. */
 object StorageCore {
+    /** Standard NAS directory tree on an explicitly selected writable volume. */
+    fun nasLayout(root: File): List<File> = listOf(
+        "Shared/Documents", "Shared/Pictures", "Shared/Videos",
+        "Downloads/Active", "Downloads/Completed", "Downloads/Temporary",
+        "Private", "Backups",
+    ).map { File(root, it) }
+
+    /** Returns false if Android denies creation or any directory is not writable. */
+    fun ensureNasLayout(root: File): Boolean {
+        if (!root.exists() && !root.mkdirs()) return false
+        return nasLayout(root).all { dir -> (dir.isDirectory || dir.mkdirs()) && dir.canWrite() }
+    }
+
     /** Volume states that can be browsed. Read-only media (a locked USB stick) still counts. */
     fun isUsableState(state: String?) = state == "mounted" || state == "mounted_ro"
 
