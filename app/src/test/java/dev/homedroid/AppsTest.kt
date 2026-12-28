@@ -16,8 +16,12 @@ class AppsTest {
         assertEquals("apk", byId.getValue("qbittorrent").update.kind)
         assertEquals("apk", byId.getValue("adguard").update.kind)
 
-        assertFalse(byId.containsKey("samba"))
-        assertFalse(byId.containsKey("samba-nas"))
+        val samba = byId.getValue("samba-nas")
+        assertEquals(4450, samba.port)
+        assertFalse(samba.openable)
+        assertEquals("apk", samba.update.kind)
+        assertEquals(listOf("samba"), samba.update.packages)
+        assertEquals("naslite", samba.connection?.username)
 
         val aria2 = byId.getValue("aria2")
         assertEquals(6800, aria2.port)
